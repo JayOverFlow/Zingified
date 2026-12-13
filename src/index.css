@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  select,
+  input[type="checkbox"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid #432dd7;
+    outline-offset: 3px;
+  }
+}
+
+.font-space {
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-fredoka {
+  font-family: "Fredoka", ui-rounded, system-ui, sans-serif;
+}
+
+.font-jakarta {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-inter {
+  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Variant B polka-dot mustard desk inspired by design reference 1 & 2 */
+.bg-polka-mustard {
+  background-color: #ffd026;
+  background-image: radial-gradient(#141414 1.35px, transparent 1.35px);
+  background-size: 16px 16px;
+}
+
+/* Tactile neo-brutalist press transition */
+.tactile-press {
+  transition: transform 90ms ease, box-shadow 90ms ease, background-color 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tactile-press,
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.reduce-motion-preview,
+.reduce-motion-preview * {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
