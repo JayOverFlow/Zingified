@@ -1,4 +1,11 @@
-import type { Classroom, PointAward } from './types'
+import type {
+  AttendanceStatus,
+  Classroom,
+  PointAward,
+  RosterSortMode,
+  RosterToolSlot,
+  RosterViewMode,
+} from './types'
 
 export function getLocalDateKey(date = new Date()): string {
   const year = date.getFullYear()
@@ -7,22 +14,117 @@ export function getLocalDateKey(date = new Date()): string {
   return `${year}-${month}-${day}`
 }
 
+export function getStudentStatus(
+  cls: Classroom,
+  studentId: string,
+  dateKey = getLocalDateKey(),
+): AttendanceStatus {
+  return cls.attendanceByDate[dateKey]?.[studentId] ?? 'present'
+}
+
 export function getAttendanceSummary(
   activeClass: Classroom | null,
   dateKey = getLocalDateKey(),
-): { total: number; here: number } {
+): { total: number; here: number; present: number; late: number; absent: number } {
   if (!activeClass) {
-    return { total: 0, here: 0 }
+    return { total: 0, here: 0, present: 0, late: 0, absent: 0 }
   }
   const exceptions = activeClass.attendanceByDate[dateKey] ?? {}
+  let late = 0
   let absent = 0
   for (const student of activeClass.students) {
-    if (exceptions[student.id] === 'absent') {
-      absent++
-    }
+    const status = exceptions[student.id]
+    if (status === 'late') late++
+    else if (status === 'absent') absent++
   }
   const total = activeClass.students.length
-  return { total, here: total - absent }
+  const present = total - late - absent
+  return { total, here: total - absent, present, late, absent }
+}
+
+export function setStudentAttendance(
+  cls: Classroom,
+  studentId: string,
+  status: AttendanceStatus,
+  dateKey = getLocalDateKey(),
+): Classroom {
+  if (!cls.students.some((s) => s.id === studentId)) return cls
+  const nextDay = { ...(cls.attendanceByDate[dateKey] ?? {}) }
+  if (status === 'present') {
+    delete nextDay[studentId]
+  } else {
+    nextDay[studentId] = status
+  }
+  const nextByDate = { ...cls.attendanceByDate }
+  if (Object.keys(nextDay).length === 0) {
+    delete nextByDate[dateKey]
+  } else {
+    nextByDate[dateKey] = nextDay
+  }
+  return { ...cls, attendanceByDate: nextByDate }
+}
+
+export function cycleStudentAttendance(
+  cls: Classroom,
+  studentId: string,
+  absenteesOnly: boolean,
+  dateKey = getLocalDateKey(),
+): Classroom {
+  const current = getStudentStatus(cls, studentId, dateKey)
+  const next: AttendanceStatus = absenteesOnly
+    ? current === 'absent'
+      ? 'present'
+      : 'absent'
+    : current === 'present'
+      ? 'late'
+      : current === 'late'
+        ? 'absent'
+        : 'present'
+  return setStudentAttendance(cls, studentId, next, dateKey)
+}
+
+export function markAllPresent(
+  cls: Classroom,
+  dateKey = getLocalDateKey(),
+): Classroom {
+  if (!cls.attendanceByDate[dateKey]) return cls
+  const nextByDate = { ...cls.attendanceByDate }
+  delete nextByDate[dateKey]
+  return { ...cls, attendanceByDate: nextByDate }
+}
+
+const ROSTER_SORTS: readonly RosterSortMode[] = ['name', 'status', 'points']
+const ROSTER_VIEWS: readonly RosterViewMode[] = ['grid', 'rows']
+
+export function getRosterToolSlot(cls: Classroom): RosterToolSlot {
+  const raw = cls.toolSlots.roster
+  const record =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const viewMode = ROSTER_VIEWS.includes(record.viewMode as RosterViewMode)
+    ? (record.viewMode as RosterViewMode)
+    : 'grid'
+  const sort = ROSTER_SORTS.includes(record.sort as RosterSortMode)
+    ? (record.sort as RosterSortMode)
+    : 'name'
+  return {
+    viewMode,
+    absenteesOnly: Boolean(record.absenteesOnly),
+    sort,
+  }
+}
+
+export function updateRosterToolSlot(
+  cls: Classroom,
+  patch: Partial<RosterToolSlot>,
+): Classroom {
+  const next: RosterToolSlot = { ...getRosterToolSlot(cls), ...patch }
+  return {
+    ...cls,
+    toolSlots: {
+      ...cls.toolSlots,
+      roster: next,
+    },
+  }
 }
 
 export function removeStudentRecords(cls: Classroom, studentId: string): Classroom {

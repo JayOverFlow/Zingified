@@ -3,10 +3,14 @@ import { MotionConfig } from 'motion/react'
 import { Plus, RotateCcw, Sparkles } from 'lucide-react'
 import {
   appendPointAward,
+  cycleStudentAttendance,
   getLatestPointAward,
+  markAllPresent,
   normalizeRequiredName,
   removeStudentRecords,
+  setStudentAttendance,
   undoLastPointAward,
+  updateRosterToolSlot,
 } from './model/classroom'
 import { playPointChime } from './model/sound'
 import {
@@ -18,8 +22,10 @@ import {
 import { TOOLS } from './model/tools'
 import {
   STORAGE_KEY,
+  type AttendanceStatus,
   type AvatarId,
   type Classroom,
+  type RosterToolSlot,
   type ToolId,
   type ZingifiedDocument,
 } from './model/types'
@@ -219,6 +225,30 @@ export default function App() {
     setCelebrationToast(null)
   }
 
+  const cycleAttendance = (studentId: string, absenteesOnly: boolean) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) =>
+      cycleStudentAttendance(c, studentId, absenteesOnly),
+    )
+  }
+
+  const setAttendance = (studentId: string, status: AttendanceStatus) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) =>
+      setStudentAttendance(c, studentId, status),
+    )
+  }
+
+  const resetAttendanceToday = () => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => markAllPresent(c))
+  }
+
+  const updateRosterSlot = (patch: Partial<RosterToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -319,6 +349,10 @@ export default function App() {
             onUpdateStudent={updateStudent}
             onDeleteStudent={deleteStudent}
             onAwardPoint={(studentId) => awardPoints(studentId, 1)}
+            onCycleAttendance={cycleAttendance}
+            onSetAttendance={setAttendance}
+            onMarkAllPresent={resetAttendanceToday}
+            onUpdateSlot={updateRosterSlot}
           />
         )}
       </AppShell>
