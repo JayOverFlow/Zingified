@@ -1,0 +1,201 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #2563eb;
+  --brand-on-primary: #ffffff;
+  --brand-on-dark: #60a5fa;
+  --brand-tint: #eff6ff;
+  --surface-canvas: #f7f5ee;
+  --surface-card: #ffffff;
+  --ink-black: #111111;
+  --state-success: #16a34a;
+  --state-danger: #dc2626;
+  --accent-violet: #7c3aed;
+  --accent-teal: #0d9488;
+  --accent-rose: #e11d48;
+
+  /* Physics-based spring easing (Modern Web Guidance linear()) */
+  --spring-easing: linear(
+    0, 0.016 0.5%, 0.06 1%, 0.226 2%, 1.116 5.4%, 1.375 6.6%, 1.527 7.7%,
+    1.565 8.2%, 1.585 8.8%, 1.581 9.3%, 1.559 9.8%, 1.458 10.9%, 0.937 14.3%,
+    0.784 15.5%, 0.693 16.6%, 0.67 17.1%, 0.657 17.7%, 0.671 18.7%, 0.729 19.8%,
+    1.042 23.3%, 1.13 24.5%, 1.182 25.6%, 1.201 26.7%, 1.192 27.7%, 1.156 28.8%,
+    0.977 32.2%, 0.925 33.4%, 0.894 34.5%, 0.882 35.6%, 0.887 36.6%, 0.907 37.7%,
+    1.045 42.4%, 1.069 44.5%, 1.059 46.3%, 0.979 50.9%, 0.96 53.4%, 0.966 55.3%,
+    1.013 59.9%, 1.024 62.3%, 0.986 71.2%, 1.008 79.9%, 0.995 88.9%, 1
+  );
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--surface-canvas);
+    color: var(--ink-black);
+    font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  select,
+  input[type="checkbox"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid #1d4ed8;
+    outline-offset: 3px;
+  }
+}
+
+.font-space {
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile neo-brutalist press transition */
+.tactile-press {
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tactile-press {
+    transition: transform 90ms ease, box-shadow 90ms ease, background-color 120ms ease;
+  }
+}
+
+/* Diagonal hatch for sealed/hidden projector curtains & stealth bars */
+.bg-curtain-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 12px,
+    rgba(255, 255, 255, 0.08) 12px,
+    rgba(255, 255, 255, 0.08) 24px
+  );
+}
+
+.bg-stealth-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #111111,
+    #111111 10px,
+    #1e293b 10px,
+    #1e293b 20px
+  );
+}
+
+.bg-paper-dots {
+  background-image: radial-gradient(rgba(17, 17, 17, 0.12) 1.2px, transparent 1.2px);
+  background-size: 16px 16px;
+}
+
+/* Celebration stamp pop (compositor transform + opacity only, reduced-motion safe) */
+@keyframes stamp-slam {
+  0% {
+    transform: scale(1.38) rotate(-4deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.95) rotate(1.5deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-1deg);
+    opacity: 1;
+  }
+}
+
+.animate-stamp-slam {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-stamp-slam {
+    animation: stamp-slam 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* Floating +N pop chip on awarded student cards/bars */
+@keyframes point-float {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    transform: translate3d(0, -4px, 0) scale(1.08);
+    opacity: 1;
+  }
+  80% {
+    transform: translate3d(0, -20px, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -30px, 0) scale(0.94);
+    opacity: 0;
+  }
+}
+
+.animate-point-float {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-point-float {
+    animation: point-float 1.15s ease-out both;
+  }
+}
+
+/* Geometric confetti burst particles (compositor-only, opt-in motion) */
+@keyframes confetti-burst {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--tx, 60px), var(--ty, -80px), 0) rotate(var(--rot, 240deg)) scale(0.7);
+    opacity: 0;
+  }
+}
+
+.confetti-piece {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .confetti-piece {
+    display: block;
+    animation: confetti-burst 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+/* Native <dialog> modal scroll lock + styling (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  background: transparent;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 2rem);
+}
+
+dialog::backdrop {
+  background: rgba(17, 17, 17, 0.65);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
