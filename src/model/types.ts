@@ -18,6 +18,16 @@ export type AvatarId =
   | 'stars'
 
 export type AttendanceException = 'late' | 'absent'
+export type AttendanceStatus = 'present' | AttendanceException
+
+export type RosterViewMode = 'grid' | 'rows'
+export type RosterSortMode = 'name' | 'status' | 'points'
+
+export interface RosterToolSlot {
+  viewMode: RosterViewMode
+  absenteesOnly: boolean
+  sort: RosterSortMode
+}
 
 export interface Student {
   id: string
