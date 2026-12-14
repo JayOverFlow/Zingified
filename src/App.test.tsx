@@ -1,0 +1,287 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { STORAGE_KEY } from './model/types'
+
+describe('<App /> — App Shell, Class Management, Manage Roster & Local Persistence', () => {
+  it('boots with the collapsible rail, six Tool keys, first-run Class state, and global Mute (M)', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    // Header shows active Tool heading and 0/0 HERE when no Classes exist
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('heading', { name: /roster & attendance/i })).toBeInTheDocument()
+    expect(within(header).getByText('0/0 HERE')).toBeInTheDocument()
+
+    // First-run state invites Teacher to create their first Class
+    expect(screen.getByRole('button', { name: /create first class/i })).toBeInTheDocument()
+
+    // Rail starts collapsed and can expand/collapse
+    const dock = screen.getByRole('complementary', { name: /tool dock/i })
+    expect(dock).toHaveClass('w-[84px]')
+    await user.click(within(dock).getByRole('button', { name: /expand tool dock/i }))
+    expect(dock).toHaveClass('w-56')
+    await user.click(within(dock).getByRole('button', { name: /collapse tool dock/i }))
+    expect(dock).toHaveClass('w-[84px]')
+
+    // All six Tool keys exist and switch to unbuilt placeholder states
+    const tools = [
+      'Roster & Attendance',
+      'Name Picker',
+      'Group Maker',
+      'Timer',
+      'Leaderboard',
+      'Lesson Hooks',
+    ]
+    for (const toolName of tools) {
+      expect(within(dock).getByRole('button', { name: new RegExp(toolName, 'i') })).toBeInTheDocument()
+    }
+
+    await user.click(within(dock).getByRole('button', { name: /name picker/i }))
+    expect(within(header).getByRole('heading', { name: /name picker/i })).toBeInTheDocument()
+    expect(screen.getByText(/coming soon/i)).toBeInTheDocument()
+
+    // Mute toggles via rail button and via M key
+    const muteBtn = within(dock).getByRole('button', { name: /mute/i })
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'false')
+    await user.click(muteBtn)
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'true')
+    await user.keyboard('m')
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'false')
+    await user.keyboard('M')
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('creates, switches, renames, and two-step permanently deletes Classes with Cancel autofocused', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    // First-run Create First Class opens native <dialog>
+    await user.click(screen.getByRole('button', { name: /create first class/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create class/i })
+    const nameInput = within(createDialog).getByLabelText(/class name/i)
+
+    // Inline validation on empty submit
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+    expect(within(createDialog).getByRole('alert')).toHaveTextContent(/enter a class name/i)
+
+    // Typing 'm' inside input does NOT toggle Mute
+    const muteBtn = screen.getByRole('button', { name: /mute/i })
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'false')
+    await user.type(nameInput, 'Math 101')
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+    expect(screen.queryByRole('dialog', { name: /create class/i })).not.toBeInTheDocument()
+
+    // Class switcher appears in header and selects Math 101
+    const classSelect = screen.getByLabelText(/active class/i) as HTMLSelectElement
+    expect(
+      within(classSelect).getByRole<HTMLOptionElement>('option', { name: 'Math 101' }).selected,
+    ).toBe(true)
+
+    // Open Manage Classes to create a second Class and rename the first
+    await user.click(screen.getByRole('button', { name: /manage classes/i }))
+    const managerDialog = screen.getByRole('dialog', { name: /manage classes/i })
+
+    await user.type(within(managerDialog).getByLabelText(/new class name/i), 'Science 202')
+    await user.click(within(managerDialog).getByRole('button', { name: /add class/i }))
+
+    // Rename Math 101 -> Algebra 101
+    await user.click(within(managerDialog).getByRole('button', { name: /rename math 101/i }))
+    const renameInput = within(managerDialog).getByLabelText(/rename class/i)
+    await user.clear(renameInput)
+    await user.type(renameInput, 'Algebra 101')
+    await user.click(within(managerDialog).getByRole('button', { name: /save name/i }))
+    expect(within(managerDialog).getByText('Algebra 101')).toBeInTheDocument()
+
+    // Trigger Delete on Science 202 -> opens destructive dialog autofocused on Cancel
+    await user.click(within(managerDialog).getByRole('button', { name: /delete science 202/i }))
+    const confirmDialog = screen.getByRole('dialog', { name: /delete class/i })
+    const cancelBtn = within(confirmDialog).getByRole('button', { name: /^cancel$/i })
+    expect(cancelBtn).toHaveFocus()
+
+    // Two-step permanent delete keeps focus on Cancel on Step 2
+    await user.click(within(confirmDialog).getByRole('button', { name: /continue/i }))
+    expect(within(confirmDialog).getByRole('button', { name: /^cancel$/i })).toHaveFocus()
+    expect(
+      within(confirmDialog).getByText(/permanently delete science 202/i),
+    ).toBeInTheDocument()
+    await user.click(
+      within(confirmDialog).getByRole('button', { name: /yes, delete permanently/i }),
+    )
+    expect(screen.queryByRole('dialog', { name: /delete class/i })).not.toBeInTheDocument()
+    expect(within(managerDialog).queryByText('Science 202')).not.toBeInTheDocument()
+
+    // Close Manage Classes dialog; Algebra 101 remains persisted with schemaVersion
+    await user.click(within(managerDialog).getByRole('button', { name: /done/i }))
+    expect(within(screen.getByLabelText(/active class/i)).getByRole('option', { name: 'Algebra 101' })).toBeInTheDocument()
+  })
+
+  it('adds, edits, and two-step permanently deletes Students in Manage Roster mode and updates X/Y HERE', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    // Create a Class first
+    await user.click(screen.getByRole('button', { name: /create first class/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create class/i })
+    await user.type(within(createDialog).getByLabelText(/class name/i), 'Homeroom 5A')
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('0/0 HERE')).toBeInTheDocument()
+
+    // In Classroom mode, Add/Edit/Delete controls are hidden
+    expect(screen.queryByRole('button', { name: /add student/i })).not.toBeInTheDocument()
+
+    // Switch to Manage Roster mode
+    await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+
+    // Add a Student with inline validation + avatar picker
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const addDialog = screen.getByRole('dialog', { name: /add student/i })
+    await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+    expect(within(addDialog).getByRole('alert')).toHaveTextContent(/enter a student name/i)
+
+    await user.type(within(addDialog).getByLabelText(/student name/i), 'Maya Lin')
+    await user.click(within(addDialog).getByRole('button', { name: /glasses/i }))
+    await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+    expect(screen.queryByRole('dialog', { name: /add student/i })).not.toBeInTheDocument()
+
+    expect(screen.getByText('Maya Lin')).toBeInTheDocument()
+    expect(within(header).getByText('1/1 HERE')).toBeInTheDocument()
+
+    // Add second Student
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const addDialog2 = screen.getByRole('dialog', { name: /add student/i })
+    await user.type(within(addDialog2).getByLabelText(/student name/i), 'Leo Park')
+    await user.click(within(addDialog2).getByRole('button', { name: /cap/i }))
+    await user.click(within(addDialog2).getByRole('button', { name: /add to roster/i }))
+    expect(within(header).getByText('2/2 HERE')).toBeInTheDocument()
+
+    // Edit Maya Lin -> Maya Chen
+    await user.click(screen.getByRole('button', { name: /edit maya lin/i }))
+    const editDialog = screen.getByRole('dialog', { name: /edit student/i })
+    const studentNameInput = within(editDialog).getByLabelText(/student name/i)
+    await user.clear(studentNameInput)
+    await user.type(studentNameInput, 'Maya Chen')
+    await user.click(within(editDialog).getByRole('button', { name: /save changes/i }))
+    expect(screen.getByText('Maya Chen')).toBeInTheDocument()
+
+    // Two-step permanently delete Leo Park inside native <dialog> autofocused on Cancel
+    await user.click(screen.getByRole('button', { name: /edit leo park/i }))
+    const editLeoDialog = screen.getByRole('dialog', { name: /edit student/i })
+    await user.click(within(editLeoDialog).getByRole('button', { name: /delete student/i }))
+
+    const deleteStudentDialog = screen.getByRole('dialog', { name: /delete student/i })
+    expect(within(deleteStudentDialog).getByRole('button', { name: /^cancel$/i })).toHaveFocus()
+    await user.click(within(deleteStudentDialog).getByRole('button', { name: /continue/i }))
+    await user.click(
+      within(deleteStudentDialog).getByRole('button', { name: /yes, delete permanently/i }),
+    )
+
+    expect(screen.queryByText('Leo Park')).not.toBeInTheDocument()
+    expect(within(header).getByText('1/1 HERE')).toBeInTheDocument()
+
+    // Switching back to Classroom mode hides Add/Edit controls
+    await user.click(screen.getByRole('button', { name: /^classroom$/i }))
+    expect(screen.queryByRole('button', { name: /add student/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /edit maya chen/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Maya Chen')).toBeInTheDocument()
+  })
+
+  it('persists across remounts, syncs on storage events, switches Classes cleanly, and warns on quota failure', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    // Create Class A with 1 Student, Class B with 0 Students, and mute sound
+    await user.click(screen.getByRole('button', { name: /create first class/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create class/i })
+    await user.type(within(createDialog).getByLabelText(/class name/i), 'Class A')
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+
+    await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const addDialog = screen.getByRole('dialog', { name: /add student/i })
+    await user.type(within(addDialog).getByLabelText(/student name/i), 'Sam Rivera')
+    await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+
+    await user.click(screen.getByRole('button', { name: /manage classes/i }))
+    const manager = screen.getByRole('dialog', { name: /manage classes/i })
+    await user.type(within(manager).getByLabelText(/new class name/i), 'Class B')
+    await user.click(within(manager).getByRole('button', { name: /add class/i }))
+    await user.click(within(manager).getByRole('button', { name: /done/i }))
+
+    // Class B is active with 0/0 HERE; switching to Class A shows Sam Rivera and 1/1 HERE
+    const switcher = screen.getByLabelText(/active class/i)
+    await user.selectOptions(switcher, within(switcher).getByRole('option', { name: 'Class A' }))
+    expect(screen.getByText('Sam Rivera')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('1/1 HERE')).toBeInTheDocument()
+
+    await user.keyboard('m')
+    expect(screen.getByRole('button', { name: /unmute sound effects/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    // Verify stored document carries schemaVersion and reload restores it
+    const savedRaw = localStorage.getItem(STORAGE_KEY)
+    expect(savedRaw).toBeTruthy()
+    expect(JSON.parse(savedRaw!).schemaVersion).toBe(1)
+
+    firstRender.unmount()
+    render(<App />)
+
+    expect(screen.getByText('Sam Rivera')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('1/1 HERE')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /unmute sound effects/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    // Cross-tab storage event reloads state from another tab
+    const remoteDoc = JSON.stringify({
+      schemaVersion: 1,
+      classes: [
+        {
+          id: 'cls_remote',
+          name: 'Remote Tab Class',
+          students: [{ id: 'stu_remote', name: 'Nora Vance', avatar: 'stars' }],
+          attendanceByDate: {},
+          pointAwards: [],
+          toolSlots: {},
+        },
+      ],
+      hooks: [],
+      settings: { muted: false, lastSelectedClassId: 'cls_remote', lastBackupAt: null },
+    })
+    fireEvent(
+      window,
+      new StorageEvent('storage', {
+        key: STORAGE_KEY,
+        newValue: remoteDoc,
+      }),
+    )
+
+    expect(screen.getByText('Nora Vance')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('1/1 HERE')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /mute sound effects/i })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+
+    // Quota failure boundary shows blocking alert
+    const setItemSpy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      })
+    try {
+      await user.keyboard('m')
+      expect(screen.getByRole('alert')).toHaveTextContent(/storage is full/i)
+    } finally {
+      setItemSpy.mockRestore()
+    }
+  })
+})
