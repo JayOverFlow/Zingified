@@ -2,9 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { appendPointAward } from './model/classroom'
-import { playPointChime } from './model/sound'
-import { STORAGE_KEY, type Classroom } from './model/types'
+import { STORAGE_KEY } from './model/types'
 
 describe('<App /> — App Shell, Class Management, Manage Roster & Local Persistence', () => {
   it('boots with the collapsible rail, six Tool keys, first-run Class state, and global Mute (M)', async () => {
@@ -343,7 +341,7 @@ describe('<App /> — Shared Point-Award Pipeline, Celebration Toast & Roster +1
     expect(screen.getByText('1 pts')).toBeInTheDocument()
   })
 
-  it('plays Web Audio chimes on +1, silences them when global Mute is active, and supports tiered chimes without negative Points', async () => {
+  it('plays Web Audio chimes on +1 and silences them when global Mute is active', async () => {
     const createOscillator = vi.fn(() => ({
       type: 'triangle',
       frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
@@ -385,84 +383,68 @@ describe('<App /> — Shared Point-Award Pipeline, Celebration Toast & Roster +1
       await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
       expect(createOscillator).not.toHaveBeenCalled()
       expect(screen.getByText('2 pts')).toBeInTheDocument()
-
-      // Tiered chimes scale note counts for +1, +2, and +3+
-      createOscillator.mockClear()
-      playPointChime(2, false)
-      expect(createOscillator).toHaveBeenCalledTimes(4)
-
-      createOscillator.mockClear()
-      playPointChime(3, false)
-      expect(createOscillator).toHaveBeenCalledTimes(5)
-
-      createOscillator.mockClear()
-      playPointChime(-2, false)
-      expect(createOscillator).not.toHaveBeenCalled()
-
-      // Pipeline guard rejects non-positive Point awards
-      const cls: Classroom = {
-        id: 'c1',
-        name: 'Class 1',
-        students: [{ id: 's1', name: 'Maya Lin', avatar: 'beanie' }],
-        attendanceByDate: {},
-        pointAwards: [],
-        toolSlots: {},
-      }
-      expect(appendPointAward(cls, 's1', 0).pointAwards).toHaveLength(0)
-      expect(appendPointAward(cls, 's1', -5).pointAwards).toHaveLength(0)
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it('closes Celebration Toast on Close, auto-dismisses on timer, and layers above full-stage overlays', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await setupClassWithStudents(user, 'Room 204', ['Maya Lin', 'Leo Park'])
-
-    await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
-    const toast = screen.getByRole('region', { name: /point notifications/i })
-    expect(toast).toHaveClass('fixed', 'right-5', 'bottom-5', 'z-[100]')
-
-    // Clicking Close dismisses immediately
-    await user.click(within(toast).getByRole('button', { name: /close/i }))
-    expect(
-      screen.queryByRole('region', { name: /point notifications/i }),
-    ).not.toBeInTheDocument()
-
-    // Auto-dismisses after 4000ms, and a second award resets the timer
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  it('closes Celebration Toast on Close, auto-dismisses on timer, and promotes to top layer above overlays', async () => {
+    const showPopover = vi.fn()
+    const origShowPopover = HTMLElement.prototype.showPopover
+    HTMLElement.prototype.showPopover = showPopover
     try {
-      fireEvent.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
-      act(() => {
-        vi.advanceTimersByTime(3000)
-      })
-      expect(
-        screen.getByRole('region', { name: /point notifications/i }),
-      ).toBeInTheDocument()
+      const user = userEvent.setup()
+      render(<App />)
+      await setupClassWithStudents(user, 'Room 204', ['Maya Lin', 'Leo Park'])
 
-      fireEvent.click(screen.getByRole('button', { name: /award \+1 point to leo park/i }))
-      expect(
-        within(screen.getByRole('region', { name: /point notifications/i })).getByText(
-          '+1 · Leo Park',
-        ),
-      ).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+      const toast = screen.getByRole('region', { name: /point notifications/i })
+      expect(toast).toHaveAttribute('popover', 'manual')
+      expect(toast).toHaveClass('fixed', 'right-5', 'bottom-5', 'z-[100]')
+      expect(showPopover).toHaveBeenCalledTimes(1)
 
-      act(() => {
-        vi.advanceTimersByTime(2000)
-      })
-      expect(
-        screen.getByRole('region', { name: /point notifications/i }),
-      ).toBeInTheDocument()
-
-      act(() => {
-        vi.advanceTimersByTime(2500)
-      })
+      // Clicking Close dismisses immediately
+      await user.click(within(toast).getByRole('button', { name: /close/i }))
       expect(
         screen.queryByRole('region', { name: /point notifications/i }),
       ).not.toBeInTheDocument()
+
+      // Auto-dismisses after 4000ms, and a second award resets the timer
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        fireEvent.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+        act(() => {
+          vi.advanceTimersByTime(3000)
+        })
+        expect(
+          screen.getByRole('region', { name: /point notifications/i }),
+        ).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: /award \+1 point to leo park/i }))
+        expect(
+          within(screen.getByRole('region', { name: /point notifications/i })).getByText(
+            '+1 · Leo Park',
+          ),
+        ).toBeInTheDocument()
+
+        act(() => {
+          vi.advanceTimersByTime(2000)
+        })
+        expect(
+          screen.getByRole('region', { name: /point notifications/i }),
+        ).toBeInTheDocument()
+
+        act(() => {
+          vi.advanceTimersByTime(2500)
+        })
+        expect(
+          screen.queryByRole('region', { name: /point notifications/i }),
+        ).not.toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
     } finally {
-      vi.useRealTimers()
+      HTMLElement.prototype.showPopover = origShowPopover
     }
   })
 

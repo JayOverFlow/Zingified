@@ -72,8 +72,3 @@ export function playPointChime(amount: number, muted: boolean): void {
     [1046.5, 0.32, 0.29, 'triangle', 0.13],
   ])
 }
-
-export function playUndoChime(muted: boolean): void {
-  if (muted) return
-  playNotes([[420, 0.09, 0, 'sine', 0.08, 280]])
-}

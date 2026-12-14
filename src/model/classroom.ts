@@ -1,4 +1,4 @@
-import type { Classroom } from './types'
+import type { Classroom, PointAward } from './types'
 
 export function getLocalDateKey(date = new Date()): string {
   const year = date.getFullYear()
@@ -64,6 +64,11 @@ export function appendPointAward(
     ...cls,
     pointAwards: [...cls.pointAwards, { studentId, amount, at }],
   }
+}
+
+export function getLatestPointAward(cls: Classroom | null): PointAward | null {
+  if (!cls || cls.pointAwards.length === 0) return null
+  return cls.pointAwards[cls.pointAwards.length - 1]
 }
 
 export function undoLastPointAward(cls: Classroom): Classroom {

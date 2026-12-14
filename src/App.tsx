@@ -3,11 +3,12 @@ import { MotionConfig } from 'motion/react'
 import { Plus, RotateCcw, Sparkles } from 'lucide-react'
 import {
   appendPointAward,
+  getLatestPointAward,
   normalizeRequiredName,
   removeStudentRecords,
   undoLastPointAward,
 } from './model/classroom'
-import { playPointChime, playUndoChime } from './model/sound'
+import { playPointChime } from './model/sound'
 import {
   createId,
   loadDocument,
@@ -103,10 +104,7 @@ export default function App() {
   }, [celebrationToast])
 
   const activeToolDef = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0]
-  const latestAward =
-    activeClass && activeClass.pointAwards.length > 0
-      ? activeClass.pointAwards[activeClass.pointAwards.length - 1]
-      : null
+  const latestAward = getLatestPointAward(activeClass)
 
   const updateClassById = (
     classId: string,
@@ -210,16 +208,14 @@ export default function App() {
     updateClassById(activeClass.id, (c) => appendPointAward(c, studentId, amount))
     playPointChime(amount, doc.settings.muted)
     setCelebrationToast({
-      id: createId('toast'),
       studentName: student.name,
       amount,
     })
   }
 
   const undoLastPoint = () => {
-    if (!activeClass || activeClass.pointAwards.length === 0) return
+    if (!activeClass || !getLatestPointAward(activeClass)) return
     updateClassById(activeClass.id, undoLastPointAward)
-    playUndoChime(doc.settings.muted)
     setCelebrationToast(null)
   }
 
@@ -256,10 +252,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={undoLastPoint}
-                  className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                  className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Undo +{latestAward.amount}
+                  Undo +1
                 </button>
               )}
             </>
