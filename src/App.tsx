@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
 import { MotionConfig } from 'motion/react'
-import { Plus, Sparkles } from 'lucide-react'
-import { normalizeRequiredName, removeStudentRecords } from './model/classroom'
+import { Plus, RotateCcw, Sparkles } from 'lucide-react'
+import {
+  appendPointAward,
+  getLatestPointAward,
+  normalizeRequiredName,
+  removeStudentRecords,
+  undoLastPointAward,
+} from './model/classroom'
+import { playPointChime } from './model/sound'
 import {
   createId,
   loadDocument,
@@ -17,6 +24,10 @@ import {
   type ZingifiedDocument,
 } from './model/types'
 import { AppShell } from './components/AppShell'
+import {
+  CelebrationToast,
+  type CelebrationToastData,
+} from './components/CelebrationToast'
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
@@ -35,6 +46,8 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
+  const [celebrationToast, setCelebrationToast] =
+    useState<CelebrationToastData | null>(null)
 
   // Cross-tab localStorage sync
   useEffect(() => {
@@ -78,7 +91,20 @@ export default function App() {
     doc.classes[0] ??
     null
 
+  useEffect(() => {
+    setCelebrationToast(null)
+  }, [activeClass?.id])
+
+  useEffect(() => {
+    if (!celebrationToast) return
+    const timer = window.setTimeout(() => {
+      setCelebrationToast(null)
+    }, 4000)
+    return () => window.clearTimeout(timer)
+  }, [celebrationToast])
+
   const activeToolDef = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0]
+  const latestAward = getLatestPointAward(activeClass)
 
   const updateClassById = (
     classId: string,
@@ -172,6 +198,25 @@ export default function App() {
   const deleteStudent = (studentId: string) => {
     if (!activeClass) return
     updateClassById(activeClass.id, (c) => removeStudentRecords(c, studentId))
+    setCelebrationToast(null)
+  }
+
+  const awardPoints = (studentId: string, amount: number) => {
+    if (!activeClass || !Number.isFinite(amount) || amount <= 0) return
+    const student = activeClass.students.find((s) => s.id === studentId)
+    if (!student) return
+    updateClassById(activeClass.id, (c) => appendPointAward(c, studentId, amount))
+    playPointChime(amount, doc.settings.muted)
+    setCelebrationToast({
+      studentName: student.name,
+      amount,
+    })
+  }
+
+  const undoLastPoint = () => {
+    if (!activeClass || !getLatestPointAward(activeClass)) return
+    updateClassById(activeClass.id, undoLastPointAward)
+    setCelebrationToast(null)
   }
 
   return (
@@ -198,10 +243,22 @@ export default function App() {
         saveError={saveError}
         headerExtra={
           activeTool === 'roster' && activeClass ? (
-            <RosterModeToggle
-              manageMode={manageRosterMode}
-              onChangeManageMode={setManageRosterMode}
-            />
+            <>
+              <RosterModeToggle
+                manageMode={manageRosterMode}
+                onChangeManageMode={setManageRosterMode}
+              />
+              {latestAward && (
+                <button
+                  type="button"
+                  onClick={undoLastPoint}
+                  className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  Undo +1
+                </button>
+              )}
+            </>
           ) : undefined
         }
       >
@@ -261,6 +318,7 @@ export default function App() {
             onAddStudent={addStudent}
             onUpdateStudent={updateStudent}
             onDeleteStudent={deleteStudent}
+            onAwardPoint={(studentId) => awardPoints(studentId, 1)}
           />
         )}
       </AppShell>
@@ -285,6 +343,12 @@ export default function App() {
         onCreateClass={createClass}
         onRenameClass={renameClass}
         onDeleteClass={deleteClass}
+      />
+
+      <CelebrationToast
+        toast={celebrationToast}
+        onUndo={undoLastPoint}
+        onClose={() => setCelebrationToast(null)}
       />
     </MotionConfig>
   )

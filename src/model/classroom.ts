@@ -1,4 +1,4 @@
-import type { Classroom } from './types'
+import type { Classroom, PointAward } from './types'
 
 export function getLocalDateKey(date = new Date()): string {
   const year = date.getFullYear()
@@ -39,6 +39,43 @@ export function removeStudentRecords(cls: Classroom, studentId: string): Classro
     students: cls.students.filter((s) => s.id !== studentId),
     attendanceByDate,
     pointAwards: cls.pointAwards.filter((p) => p.studentId !== studentId),
+  }
+}
+
+export function getStudentPoints(cls: Classroom, studentId: string): number {
+  let total = 0
+  for (const award of cls.pointAwards) {
+    if (award.studentId === studentId) {
+      total += award.amount
+    }
+  }
+  return total
+}
+
+export function appendPointAward(
+  cls: Classroom,
+  studentId: string,
+  amount: number,
+  at = new Date().toISOString(),
+): Classroom {
+  if (!Number.isFinite(amount) || amount <= 0) return cls
+  if (!cls.students.some((s) => s.id === studentId)) return cls
+  return {
+    ...cls,
+    pointAwards: [...cls.pointAwards, { studentId, amount, at }],
+  }
+}
+
+export function getLatestPointAward(cls: Classroom | null): PointAward | null {
+  if (!cls || cls.pointAwards.length === 0) return null
+  return cls.pointAwards[cls.pointAwards.length - 1]
+}
+
+export function undoLastPointAward(cls: Classroom): Classroom {
+  if (cls.pointAwards.length === 0) return cls
+  return {
+    ...cls,
+    pointAwards: cls.pointAwards.slice(0, -1),
   }
 }
 

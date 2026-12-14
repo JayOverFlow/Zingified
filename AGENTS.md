@@ -1,4 +1,12 @@
+## Style
+
+Be concise.
+
 ## Agent skills
+
+### Coding
+
+- **Coding**: Invoke the `ponytail` skill on every coding task (writing, fixing, refactoring, reviewing).
 
 ### Issue tracker
 

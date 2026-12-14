@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Pencil, Plus, Presentation, Settings2, Users } from 'lucide-react'
 import { AVATAR_OPTIONS } from '../model/avatars'
-import { getAttendanceSummary } from '../model/classroom'
+import { getAttendanceSummary, getStudentPoints } from '../model/classroom'
 import type { AvatarId, Classroom, Student } from '../model/types'
 import { DoodleAvatar } from './DoodleAvatar'
 import { StudentModal } from './StudentModal'
@@ -13,6 +13,7 @@ interface RosterToolProps {
   onAddStudent: (name: string, avatar: AvatarId) => string | null
   onUpdateStudent: (studentId: string, name: string, avatar: AvatarId) => string | null
   onDeleteStudent: (studentId: string) => void
+  onAwardPoint: (studentId: string) => void
 }
 
 export function RosterModeToggle({
@@ -61,6 +62,7 @@ export function RosterTool({
   onAddStudent,
   onUpdateStudent,
   onDeleteStudent,
+  onAwardPoint,
 }: RosterToolProps) {
   const [modalState, setModalState] = useState<{
     open: boolean
@@ -146,41 +148,58 @@ export function RosterTool({
               </button>
             )}
 
-            {students.map((student) => (
-              <div
-                key={student.id}
-                className="flex flex-col overflow-hidden rounded-xl border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111]"
-              >
-                {manageMode && (
-                  <div className="px-2.5 pt-2.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setModalState({ open: true, mode: 'edit', student })
-                      }
-                      aria-label={`Edit ${student.name}`}
-                      className="tactile-press inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[#111111] hover:text-[#60A5FA] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-                    >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      Edit / Delete
-                    </button>
+            {students.map((student) => {
+              const points = getStudentPoints(activeClass, student.id)
+              return (
+                <div
+                  key={student.id}
+                  className="flex flex-col overflow-hidden rounded-xl border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111]"
+                >
+                  <div className="flex items-center justify-between gap-1 px-2.5 pt-2.5">
+                    {manageMode ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModalState({ open: true, mode: 'edit', student })
+                        }
+                        aria-label={`Edit ${student.name}`}
+                        className="tactile-press inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[#111111] hover:text-[#60A5FA] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Edit / Delete
+                      </button>
+                    ) : (
+                      <>
+                        <span className="rounded border-2 border-[#111111] bg-white px-2 py-0.5 font-mono-num text-sm font-extrabold">
+                          {points} pts
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onAwardPoint(student.id)}
+                          aria-label={`Award +1 Point to ${student.name}`}
+                          className="tactile-press flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#2563EB] font-mono-num text-sm font-extrabold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                        >
+                          +1
+                        </button>
+                      </>
+                    )}
                   </div>
-                )}
 
-                <div className="flex flex-1 flex-col items-center px-3 py-4 text-center">
-                  <div className="overflow-hidden rounded-full border-2 border-[#111111] bg-white">
-                    <DoodleAvatar
-                      avatar={student.avatar}
-                      size={74}
-                      accent="#2563EB"
-                    />
+                  <div className="flex flex-1 flex-col items-center px-3 py-4 text-center">
+                    <div className="overflow-hidden rounded-full border-2 border-[#111111] bg-white">
+                      <DoodleAvatar
+                        avatar={student.avatar}
+                        size={74}
+                        accent="#2563EB"
+                      />
+                    </div>
+                    <span className="mt-2.5 line-clamp-1 text-lg font-bold tracking-tight sm:text-xl">
+                      {student.name}
+                    </span>
                   </div>
-                  <span className="mt-2.5 line-clamp-1 text-lg font-bold tracking-tight sm:text-xl">
-                    {student.name}
-                  </span>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>
