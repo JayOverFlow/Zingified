@@ -1,0 +1,209 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #2563eb;
+  --brand-on-primary: #ffffff;
+  --brand-on-dark: #60a5fa;
+  --brand-tint: #eff6ff;
+  --surface-canvas: #f7f5ee;
+  --surface-card: #ffffff;
+  --ink-black: #111111;
+  --state-success: #16a34a;
+  --state-warn: #ea580c;
+  --state-danger: #dc2626;
+  --accent-violet: #7c3aed;
+  --accent-teal: #0d9488;
+  --accent-rose: #e11d48;
+
+  /* Physics-based spring & bounce easing (Modern Web Guidance linear()) */
+  --spring-easing: linear(
+    0, 0.016 0.5%, 0.06 1%, 0.226 2%, 1.116 5.4%, 1.375 6.6%, 1.527 7.7%,
+    1.565 8.2%, 1.585 8.8%, 1.581 9.3%, 1.559 9.8%, 1.458 10.9%, 0.937 14.3%,
+    0.784 15.5%, 0.693 16.6%, 0.67 17.1%, 0.657 17.7%, 0.671 18.7%, 0.729 19.8%,
+    1.042 23.3%, 1.13 24.5%, 1.182 25.6%, 1.201 26.7%, 1.192 27.7%, 1.156 28.8%,
+    0.977 32.2%, 0.925 33.4%, 0.894 34.5%, 0.882 35.6%, 0.887 36.6%, 0.907 37.7%,
+    1.045 42.4%, 1.069 44.5%, 1.059 46.3%, 0.979 50.9%, 0.96 53.4%, 0.966 55.3%,
+    1.013 59.9%, 1.024 62.3%, 0.986 71.2%, 1.008 79.9%, 0.995 88.9%, 1
+  );
+  --bounce-easing: linear(
+    0, 0.214 14.7%, 0.386 23.7%, 0.598 31.9%, 0.999 44.7%, 0.807 52.6%,
+    0.762 56%, 0.747 59.4%, 0.758 62.4%, 0.793 65.6%, 0.999 77.4%,
+    0.961 81.2%, 0.949 84.8%, 0.956 88%, 0.993 95.5%, 1
+  );
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--surface-canvas);
+    color: var(--ink-black);
+    font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  select,
+  input[type="checkbox"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid #1d4ed8;
+    outline-offset: 3px;
+  }
+}
+
+.font-space {
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile neo-brutalist press transition */
+.tactile-press {
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tactile-press {
+    transition: transform 90ms ease, box-shadow 90ms ease, background-color 120ms ease;
+  }
+}
+
+/* Color-blind redundant hatch cues for warning / danger timer zones */
+.bg-warn-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 10px,
+    rgba(255, 255, 255, 0.22) 10px,
+    rgba(255, 255, 255, 0.22) 20px
+  );
+}
+
+.bg-danger-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 8px,
+    rgba(255, 255, 255, 0.28) 8px,
+    rgba(255, 255, 255, 0.28) 16px
+  );
+}
+
+/* Split-flap mechanical digit flip (compositor transform only, opt-in motion) */
+@keyframes flip-flap {
+  0% {
+    transform: perspective(600px) rotateX(-68deg);
+    opacity: 0.72;
+  }
+  55% {
+    transform: perspective(600px) rotateX(10deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(600px) rotateX(0deg);
+    opacity: 1;
+  }
+}
+
+.animate-flip-flap {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-flip-flap {
+    transform-origin: center top;
+    animation: flip-flap 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+/* Bounded alarm screen shake at zero (compositor transform only; <= 0.7s, no flashing) */
+@keyframes stage-shake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  12% { transform: translate3d(-10px, -4px, 0) rotate(-0.8deg); }
+  25% { transform: translate3d(10px, 4px, 0) rotate(0.8deg); }
+  38% { transform: translate3d(-8px, 3px, 0) rotate(-0.6deg); }
+  52% { transform: translate3d(8px, -3px, 0) rotate(0.6deg); }
+  66% { transform: translate3d(-5px, 2px, 0) rotate(-0.35deg); }
+  80% { transform: translate3d(4px, -2px, 0) rotate(0.25deg); }
+}
+
+.animate-stage-shake {
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-stage-shake {
+    animation: stage-shake 0.65s ease-out both;
+  }
+}
+
+/* Gentle fuse spark pulse (below 2Hz, WCAG 2.3.1 safe, opt-in motion) */
+@keyframes spark-bob {
+  0%, 100% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  50% { transform: translate(-50%, -50%) scale(1.18) rotate(12deg); }
+}
+
+.animate-spark-bob {
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-spark-bob {
+    animation: spark-bob 0.75s ease-in-out infinite;
+  }
+}
+
+/* Alarm banner entrance */
+@keyframes alarm-pop {
+  0% {
+    transform: scale(0.9) translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-alarm-pop {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-alarm-pop {
+    animation: alarm-pop 0.42s ease-out both;
+    animation-timing-function: var(--bounce-easing);
+  }
+}
+
+/* Native modal <dialog> scroll containment & backdrop (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(94vw, 600px);
+  max-height: 92vh;
+  overflow: visible;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(17, 17, 17, 0.65);
+  backdrop-filter: blur(2px);
+}
