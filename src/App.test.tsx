@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { STORAGE_KEY } from './model/types'
+import { appendPointAward } from './model/classroom'
+import { playPointChime } from './model/sound'
+import { STORAGE_KEY, type Classroom } from './model/types'
 
 describe('<App /> — App Shell, Class Management, Manage Roster & Local Persistence', () => {
   it('boots with the collapsible rail, six Tool keys, first-run Class state, and global Mute (M)', async () => {
@@ -283,5 +285,230 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
     } finally {
       setItemSpy.mockRestore()
     }
+  })
+})
+
+async function setupClassWithStudents(
+  user: ReturnType<typeof userEvent.setup>,
+  className: string,
+  studentNames: string[],
+) {
+  await user.click(screen.getByRole('button', { name: /create first class/i }))
+  const createDialog = screen.getByRole('dialog', { name: /create class/i })
+  await user.type(within(createDialog).getByLabelText(/class name/i), className)
+  await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+
+  await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+  for (const name of studentNames) {
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const addDialog = screen.getByRole('dialog', { name: /add student/i })
+    await user.type(within(addDialog).getByLabelText(/student name/i), name)
+    await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+  }
+  await user.click(screen.getByRole('button', { name: /^classroom$/i }))
+}
+
+describe('<App /> — Shared Point-Award Pipeline, Celebration Toast & Roster +1 / Undo', () => {
+  it('awards +1 from a Student card, updates tabular Points badge, persists pointAwards, and shows Celebration Toast', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Room 204', ['Maya Lin', 'Leo Park'])
+
+    expect(screen.getAllByText('0 pts')).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+
+    expect(screen.getByText('1 pts')).toBeInTheDocument()
+    expect(screen.getByText('0 pts')).toBeInTheDocument()
+
+    const toast = screen.getByRole('region', { name: /point notifications/i })
+    expect(within(toast).getByText('+1 · Maya Lin')).toBeInTheDocument()
+    expect(within(toast).getByRole('button', { name: /^undo$/i })).toBeInTheDocument()
+    expect(within(toast).getByRole('button', { name: /close/i })).toBeInTheDocument()
+    expect(within(toast).queryByText(/pts/i)).not.toBeInTheDocument()
+    expect(within(toast).queryByText(/#1/)).not.toBeInTheDocument()
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].pointAwards).toHaveLength(1)
+    expect(saved.classes[0].pointAwards[0]).toMatchObject({
+      amount: 1,
+      studentId: saved.classes[0].students[0].id,
+    })
+    expect(typeof saved.classes[0].pointAwards[0].at).toBe('string')
+
+    firstRender.unmount()
+    render(<App />)
+
+    expect(screen.getByText('1 pts')).toBeInTheDocument()
+  })
+
+  it('plays Web Audio chimes on +1, silences them when global Mute is active, and supports tiered chimes without negative Points', async () => {
+    const createOscillator = vi.fn(() => ({
+      type: 'triangle',
+      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    }))
+    const createGain = vi.fn(() => ({
+      gain: {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+    }))
+    const AudioContextStub = vi.fn(() => ({
+      currentTime: 0,
+      state: 'running',
+      destination: {},
+      resume: vi.fn().mockResolvedValue(undefined),
+      createOscillator,
+      createGain,
+    }))
+    vi.stubGlobal('AudioContext', AudioContextStub)
+
+    try {
+      const user = userEvent.setup()
+      render(<App />)
+      await setupClassWithStudents(user, 'Room 204', ['Maya Lin'])
+
+      // Unmuted +1 triggers Web Audio chime
+      await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+      expect(AudioContextStub).toHaveBeenCalledTimes(1)
+      expect(createOscillator).toHaveBeenCalledTimes(2)
+
+      // Mute via M key silences subsequent +1 chimes while still awarding Points
+      await user.keyboard('m')
+      createOscillator.mockClear()
+      await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+      expect(createOscillator).not.toHaveBeenCalled()
+      expect(screen.getByText('2 pts')).toBeInTheDocument()
+
+      // Tiered chimes scale note counts for +1, +2, and +3+
+      createOscillator.mockClear()
+      playPointChime(2, false)
+      expect(createOscillator).toHaveBeenCalledTimes(4)
+
+      createOscillator.mockClear()
+      playPointChime(3, false)
+      expect(createOscillator).toHaveBeenCalledTimes(5)
+
+      createOscillator.mockClear()
+      playPointChime(-2, false)
+      expect(createOscillator).not.toHaveBeenCalled()
+
+      // Pipeline guard rejects non-positive Point awards
+      const cls: Classroom = {
+        id: 'c1',
+        name: 'Class 1',
+        students: [{ id: 's1', name: 'Maya Lin', avatar: 'beanie' }],
+        attendanceByDate: {},
+        pointAwards: [],
+        toolSlots: {},
+      }
+      expect(appendPointAward(cls, 's1', 0).pointAwards).toHaveLength(0)
+      expect(appendPointAward(cls, 's1', -5).pointAwards).toHaveLength(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('closes Celebration Toast on Close, auto-dismisses on timer, and layers above full-stage overlays', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await setupClassWithStudents(user, 'Room 204', ['Maya Lin', 'Leo Park'])
+
+    await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+    const toast = screen.getByRole('region', { name: /point notifications/i })
+    expect(toast).toHaveClass('fixed', 'right-5', 'bottom-5', 'z-[100]')
+
+    // Clicking Close dismisses immediately
+    await user.click(within(toast).getByRole('button', { name: /close/i }))
+    expect(
+      screen.queryByRole('region', { name: /point notifications/i }),
+    ).not.toBeInTheDocument()
+
+    // Auto-dismisses after 4000ms, and a second award resets the timer
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+      act(() => {
+        vi.advanceTimersByTime(3000)
+      })
+      expect(
+        screen.getByRole('region', { name: /point notifications/i }),
+      ).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /award \+1 point to leo park/i }))
+      expect(
+        within(screen.getByRole('region', { name: /point notifications/i })).getByText(
+          '+1 · Leo Park',
+        ),
+      ).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(2000)
+      })
+      expect(
+        screen.getByRole('region', { name: /point notifications/i }),
+      ).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(2500)
+      })
+      expect(
+        screen.queryByRole('region', { name: /point notifications/i }),
+      ).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('undoes the latest Point award via Toast Undo and Roster header Undo +1 and persists', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Room 204', ['Maya Lin', 'Leo Park'])
+    const header = screen.getByRole('banner')
+
+    // Undo +1 is hidden before any Points are awarded
+    expect(within(header).queryByRole('button', { name: /undo \+1/i })).not.toBeInTheDocument()
+
+    // Award Maya Lin then Leo Park
+    await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+    await user.click(screen.getByRole('button', { name: /award \+1 point to leo park/i }))
+
+    expect(screen.getAllByText('1 pts')).toHaveLength(2)
+    expect(within(header).getByRole('button', { name: /^undo \+1$/i })).toBeInTheDocument()
+
+    // Toast Undo removes Leo Park's latest award and closes the toast
+    const toast = screen.getByRole('region', { name: /point notifications/i })
+    await user.click(within(toast).getByRole('button', { name: /^undo$/i }))
+    expect(
+      screen.queryByRole('region', { name: /point notifications/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('1 pts')).toBeInTheDocument()
+    expect(screen.getByText('0 pts')).toBeInTheDocument()
+
+    // Header Undo +1 removes Maya Lin's award and hides Undo +1 when empty
+    await user.click(within(header).getByRole('button', { name: /^undo \+1$/i }))
+    expect(screen.getAllByText('0 pts')).toHaveLength(2)
+    expect(within(header).queryByRole('button', { name: /undo \+1/i })).not.toBeInTheDocument()
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].pointAwards).toHaveLength(0)
+
+    // Verify Undo persists across remount
+    await user.click(screen.getByRole('button', { name: /award \+1 point to maya lin/i }))
+    await user.click(within(header).getByRole('button', { name: /^undo \+1$/i }))
+    firstRender.unmount()
+    render(<App />)
+
+    expect(screen.getAllByText('0 pts')).toHaveLength(2)
+    expect(
+      within(screen.getByRole('banner')).queryByRole('button', { name: /undo \+1/i }),
+    ).not.toBeInTheDocument()
   })
 })

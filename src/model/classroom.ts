@@ -42,6 +42,38 @@ export function removeStudentRecords(cls: Classroom, studentId: string): Classro
   }
 }
 
+export function getStudentPoints(cls: Classroom, studentId: string): number {
+  let total = 0
+  for (const award of cls.pointAwards) {
+    if (award.studentId === studentId) {
+      total += award.amount
+    }
+  }
+  return total
+}
+
+export function appendPointAward(
+  cls: Classroom,
+  studentId: string,
+  amount: number,
+  at = new Date().toISOString(),
+): Classroom {
+  if (!Number.isFinite(amount) || amount <= 0) return cls
+  if (!cls.students.some((s) => s.id === studentId)) return cls
+  return {
+    ...cls,
+    pointAwards: [...cls.pointAwards, { studentId, amount, at }],
+  }
+}
+
+export function undoLastPointAward(cls: Classroom): Classroom {
+  if (cls.pointAwards.length === 0) return cls
+  return {
+    ...cls,
+    pointAwards: cls.pointAwards.slice(0, -1),
+  }
+}
+
 export function normalizeRequiredName(
   raw: string,
   emptyError: string,
