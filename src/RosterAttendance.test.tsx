@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { getLocalDateKey } from './model/classroom'
 import { STORAGE_KEY } from './model/types'
@@ -26,6 +26,15 @@ async function setupClassWithStudents(
 }
 
 describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 14, 12, 0, 0))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('tracks attendance exceptions per Class and date in Grid mode, updates counts, resets via All Present, and persists', async () => {
     const user = userEvent.setup()
     const firstRender = render(<App />)
@@ -275,18 +284,18 @@ describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call',
     expect(within(dialog).getByText('Maya Lin')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /previous/i })).toBeDisabled()
 
-    // Award +1 Point inside Roll Call via shared Point pipeline
-    await user.click(within(dialog).getByRole('button', { name: /\+1 point/i }))
-    expect(within(dialog).getByText('1 pts')).toBeInTheDocument()
-    expect(
-      within(screen.getByRole('region', { name: /point notifications/i })).getByText('+1 · Maya Lin'),
-    ).toBeInTheDocument()
-
-    // Space marks Present and advances to Leo Park
+    // Space marks Present (autofocused) and advances to Leo Park
     await user.keyboard(' ')
     expect(within(dialog).getByText('Student 2 of 3')).toBeInTheDocument()
     expect(within(dialog).getByText('Leo Park')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /previous/i })).toBeEnabled()
+
+    // Award +1 Point inside Roll Call via shared Point pipeline
+    await user.click(within(dialog).getByRole('button', { name: /\+1 point/i }))
+    expect(within(dialog).getByText('1 pts')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: /point notifications/i })).getByText('+1 · Leo Park'),
+    ).toBeInTheDocument()
 
     // Mark Leo Park Late, then step back with Previous and change to Absent
     await user.click(within(dialog).getByRole('button', { name: /^late$/i }))
@@ -308,7 +317,16 @@ describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call',
     expect(screen.queryByRole('dialog', { name: /roll call/i })).not.toBeInTheDocument()
     expect(within(screen.getByRole('banner')).getByText('2/3 HERE')).toBeInTheDocument()
 
+    // Space on focused Absent button activates Absent instead of hijacking to Present
+    await user.click(screen.getByRole('button', { name: /roll call/i }))
+    const focusDialog = screen.getByRole('dialog', { name: /roll call/i })
+    within(focusDialog).getByRole('button', { name: /^absent$/i }).focus()
+    await user.keyboard(' ')
+    expect(within(focusDialog).getByText('Student 2 of 3')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('1/3 HERE')).toBeInTheDocument()
+
     // Enable Absentees-only and reopen Roll Call: Late is hidden in both card and summary
+    await user.click(within(focusDialog).getByRole('button', { name: /close dialog/i }))
     await user.click(screen.getByRole('switch', { name: /absentees-only/i }))
     await user.click(screen.getByRole('button', { name: /roll call/i }))
     const absDialog = screen.getByRole('dialog', { name: /roll call/i })

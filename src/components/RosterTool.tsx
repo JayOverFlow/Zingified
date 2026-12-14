@@ -41,6 +41,15 @@ const STATUS_ORDER: Record<AttendanceStatus, number> = {
   present: 2,
 }
 
+function getEffectiveStatus(
+  cls: Classroom,
+  studentId: string,
+  absenteesOnly: boolean,
+): AttendanceStatus {
+  const status = getStudentStatus(cls, studentId)
+  return absenteesOnly && status === 'late' ? 'present' : status
+}
+
 interface RosterToolProps {
   activeClass: Classroom
   manageMode: boolean
@@ -139,8 +148,7 @@ export function RosterTool({
       if (trimmedSearch && !s.name.toLowerCase().includes(trimmedSearch)) {
         return false
       }
-      const st = getStudentStatus(activeClass, s.id)
-      const effectiveStatus = absenteesOnly && st === 'late' ? 'present' : st
+      const effectiveStatus = getEffectiveStatus(activeClass, s.id, absenteesOnly)
       if (filter === 'exceptions') return effectiveStatus !== 'present'
       if (filter === 'present') return effectiveStatus === 'present'
       return true
@@ -154,10 +162,8 @@ export function RosterTool({
           a.name.localeCompare(b.name)
         )
       }
-      const rawA = getStudentStatus(activeClass, a.id)
-      const rawB = getStudentStatus(activeClass, b.id)
-      const sa = absenteesOnly && rawA === 'late' ? 'present' : rawA
-      const sb = absenteesOnly && rawB === 'late' ? 'present' : rawB
+      const sa = getEffectiveStatus(activeClass, a.id, absenteesOnly)
+      const sb = getEffectiveStatus(activeClass, b.id, absenteesOnly)
       return STATUS_ORDER[sa] - STATUS_ORDER[sb] || a.name.localeCompare(b.name)
     })
 
@@ -201,7 +207,7 @@ export function RosterTool({
                     {summary.late} Late
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#DC2626] px-2.5 py-1 font-mono-num text-sm font-bold text-white">
+                <span className="inline-flex items-center gap-1.5 rounded-md border-2 border-dashed border-[#111111] bg-[#DC2626] bg-[repeating-linear-gradient(-45deg,transparent,transparent_6px,rgba(17,17,17,0.16)_6px,rgba(17,17,17,0.16)_12px)] px-2.5 py-1 font-mono-num text-sm font-bold text-white">
                   <X className="h-4 w-4" aria-hidden="true" />
                   {summary.absent} Absent
                 </span>
@@ -295,7 +301,7 @@ export function RosterTool({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Find Student…"
-              className="min-h-11 w-full rounded-md border-2 border-[#111111] bg-white py-1.5 pr-3 pl-10 text-sm font-semibold shadow-[2px_2px_0_#111111]"
+              className="min-h-11 w-full rounded-md border-2 border-[#111111] bg-[#F7F5EE] py-1.5 pr-3 pl-10 text-sm font-semibold shadow-[2px_2px_0_#111111]"
             />
           </div>
 
@@ -340,7 +346,7 @@ export function RosterTool({
               id="roster-sort"
               value={sort}
               onChange={(e) => onUpdateSlot({ sort: e.target.value as RosterSortMode })}
-              className="min-h-11 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold shadow-[2px_2px_0_#111111]"
+              className="min-h-11 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 text-xs font-bold shadow-[2px_2px_0_#111111]"
             >
               <option value="name">Sort: A–Z</option>
               <option value="status">Sort: Exceptions First</option>
@@ -350,7 +356,7 @@ export function RosterTool({
             <div
               className="inline-flex rounded-md border-2 border-[#111111] bg-white p-0.5 shadow-[2px_2px_0_#111111]"
               role="group"
-              aria-label="Student list view"
+              aria-label="Roster view mode"
             >
               <button
                 type="button"
@@ -423,9 +429,7 @@ export function RosterTool({
 
             {visibleStudents.map((student) => {
               const points = getStudentPoints(activeClass, student.id)
-              const status = getStudentStatus(activeClass, student.id)
-              const displayStatus =
-                absenteesOnly && status === 'late' ? 'present' : status
+              const displayStatus = getEffectiveStatus(activeClass, student.id, absenteesOnly)
               const isAbsent = displayStatus === 'absent'
               const isLate = displayStatus === 'late'
               const cardVisual = manageMode
@@ -433,7 +437,7 @@ export function RosterTool({
                 : isAbsent
                   ? 'border-[3px] border-dashed border-[#111111] bg-absent-hatch'
                   : isLate
-                    ? 'border-[3px] border-[#111111] bg-[#FFF7ED] shadow-[4px_4px_0_#C2410C]'
+                    ? 'border-[3px] border-[#111111] bg-[#FFF7ED] shadow-[4px_4px_0_#111111]'
                     : 'border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111] hover:bg-[#EFF6FF]'
 
               return (
@@ -545,11 +549,19 @@ export function RosterTool({
           </div>
         ) : (
           <div className="space-y-2.5" role="list">
+            {manageMode && (
+              <button
+                type="button"
+                onClick={() => setModalState({ open: true, mode: 'add', student: null })}
+                className="tactile-press flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-[3px] border-dashed border-[#2563EB] bg-[#EFF6FF] p-3 text-sm font-bold text-[#2563EB] uppercase hover:bg-white"
+              >
+                <Plus className="h-5 w-5" aria-hidden="true" />
+                Add Student
+              </button>
+            )}
             {visibleStudents.map((student) => {
               const points = getStudentPoints(activeClass, student.id)
-              const status = getStudentStatus(activeClass, student.id)
-              const displayStatus =
-                absenteesOnly && status === 'late' ? 'present' : status
+              const displayStatus = getEffectiveStatus(activeClass, student.id, absenteesOnly)
               const isAbsent = displayStatus === 'absent'
               const isLate = displayStatus === 'late'
 
@@ -565,7 +577,7 @@ export function RosterTool({
                       : isAbsent
                         ? 'border-dashed bg-absent-hatch'
                         : isLate
-                          ? 'bg-[#FFF7ED] shadow-[3px_3px_0_#C2410C]'
+                          ? 'bg-[#FFF7ED] shadow-[3px_3px_0_#111111]'
                           : 'bg-white shadow-[3px_3px_0_#111111]'
                   }`}
                 >
@@ -628,9 +640,9 @@ export function RosterTool({
                           <button
                             type="button"
                             onClick={() => onSetAttendance(student.id, 'late')}
-                            aria-pressed={status === 'late'}
+                            aria-pressed={displayStatus === 'late'}
                             className={`inline-flex min-h-11 items-center gap-1 rounded px-3 text-xs font-extrabold ${
-                              status === 'late'
+                              displayStatus === 'late'
                                 ? 'bg-[#C2410C] text-white'
                                 : 'text-neutral-700 hover:bg-white'
                             }`}
