@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { MotionConfig } from 'motion/react'
 import { Plus, Sparkles } from 'lucide-react'
+import { normalizeRequiredName, removeStudentRecords } from './model/classroom'
 import {
   createId,
   loadDocument,
   parseDocumentString,
-  requestPersistentStorage,
   saveDocument,
 } from './model/storage'
 import { TOOLS } from './model/tools'
@@ -28,23 +28,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable
 }
 
-function removeStudentRecords(cls: Classroom, studentId: string): Classroom {
-  const attendanceByDate: Classroom['attendanceByDate'] = {}
-  for (const [dateKey, entries] of Object.entries(cls.attendanceByDate)) {
-    const rest = { ...entries }
-    delete rest[studentId]
-    if (Object.keys(rest).length > 0) {
-      attendanceByDate[dateKey] = rest
-    }
-  }
-  return {
-    ...cls,
-    students: cls.students.filter((s) => s.id !== studentId),
-    attendanceByDate,
-    pointAwards: cls.pointAwards.filter((p) => p.studentId !== studentId),
-  }
-}
-
 export default function App() {
   const [doc, setDoc] = useState<ZingifiedDocument>(() => loadDocument())
   const [activeTool, setActiveTool] = useState<ToolId>('roster')
@@ -52,10 +35,6 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
-
-  useEffect(() => {
-    requestPersistentStorage()
-  }, [])
 
   // Cross-tab localStorage sync
   useEffect(() => {
@@ -77,7 +56,7 @@ export default function App() {
     })
   }
 
-  // Global keyboard shortcut: M toggles Mute (ignored inside inputs/textareas/selects)
+  // Global keyboard shortcut: M toggles Mute (ignored while typing in inputs/textareas)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -101,9 +80,19 @@ export default function App() {
 
   const activeToolDef = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0]
 
+  const updateClassById = (
+    classId: string,
+    transform: (cls: Classroom) => Classroom,
+  ) => {
+    updateDoc((prev) => ({
+      ...prev,
+      classes: prev.classes.map((c) => (c.id === classId ? transform(c) : c)),
+    }))
+  }
+
   const createClass = (name: string): string | null => {
-    const trimmed = name.trim()
-    if (!trimmed) return 'Enter a Class name.'
+    const check = normalizeRequiredName(name, 'Enter a Class name.')
+    if (check.error !== null) return check.error
     const newClassId = createId('cls')
     updateDoc((prev) => ({
       ...prev,
@@ -111,7 +100,7 @@ export default function App() {
         ...prev.classes,
         {
           id: newClassId,
-          name: trimmed,
+          name: check.value,
           students: [],
           attendanceByDate: {},
           pointAwards: [],
@@ -127,14 +116,9 @@ export default function App() {
   }
 
   const renameClass = (classId: string, name: string): string | null => {
-    const trimmed = name.trim()
-    if (!trimmed) return 'Enter a Class name.'
-    updateDoc((prev) => ({
-      ...prev,
-      classes: prev.classes.map((c) =>
-        c.id === classId ? { ...c, name: trimmed } : c,
-      ),
-    }))
+    const check = normalizeRequiredName(name, 'Enter a Class name.')
+    if (check.error !== null) return check.error
+    updateClassById(classId, (c) => ({ ...c, name: check.value }))
     return null
   }
 
@@ -158,19 +142,12 @@ export default function App() {
 
   const addStudent = (name: string, avatar: AvatarId): string | null => {
     if (!activeClass) return 'Create a Class first.'
-    const trimmed = name.trim()
-    if (!trimmed) return 'Enter a Student name.'
+    const check = normalizeRequiredName(name, 'Enter a Student name.')
+    if (check.error !== null) return check.error
     const studentId = createId('stu')
-    updateDoc((prev) => ({
-      ...prev,
-      classes: prev.classes.map((c) =>
-        c.id === activeClass.id
-          ? {
-              ...c,
-              students: [...c.students, { id: studentId, name: trimmed, avatar }],
-            }
-          : c,
-      ),
+    updateClassById(activeClass.id, (c) => ({
+      ...c,
+      students: [...c.students, { id: studentId, name: check.value, avatar }],
     }))
     return null
   }
@@ -181,19 +158,12 @@ export default function App() {
     avatar: AvatarId,
   ): string | null => {
     if (!activeClass) return 'Create a Class first.'
-    const trimmed = name.trim()
-    if (!trimmed) return 'Enter a Student name.'
-    updateDoc((prev) => ({
-      ...prev,
-      classes: prev.classes.map((c) =>
-        c.id === activeClass.id
-          ? {
-              ...c,
-              students: c.students.map((s) =>
-                s.id === studentId ? { ...s, name: trimmed, avatar } : s,
-              ),
-            }
-          : c,
+    const check = normalizeRequiredName(name, 'Enter a Student name.')
+    if (check.error !== null) return check.error
+    updateClassById(activeClass.id, (c) => ({
+      ...c,
+      students: c.students.map((s) =>
+        s.id === studentId ? { ...s, name: check.value, avatar } : s,
       ),
     }))
     return null
@@ -201,12 +171,7 @@ export default function App() {
 
   const deleteStudent = (studentId: string) => {
     if (!activeClass) return
-    updateDoc((prev) => ({
-      ...prev,
-      classes: prev.classes.map((c) =>
-        c.id === activeClass.id ? removeStudentRecords(c, studentId) : c,
-      ),
-    }))
+    updateClassById(activeClass.id, (c) => removeStudentRecords(c, studentId))
   }
 
   return (
@@ -247,7 +212,7 @@ export default function App() {
                 <ToolIcon id={activeTool} className="h-7 w-7" />
               </div>
               <div>
-                <span className="inline-block rounded border-2 border-[#111111] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-extrabold uppercase">
+                <span className="inline-block rounded border-2 border-[#111111] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-bold uppercase">
                   Coming Soon
                 </span>
                 <h2 className="mt-2 text-2xl font-bold">{activeToolDef.label}</h2>

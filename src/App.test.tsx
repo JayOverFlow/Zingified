@@ -102,8 +102,9 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
     const cancelBtn = within(confirmDialog).getByRole('button', { name: /^cancel$/i })
     expect(cancelBtn).toHaveFocus()
 
-    // Two-step permanent delete
+    // Two-step permanent delete keeps focus on Cancel on Step 2
     await user.click(within(confirmDialog).getByRole('button', { name: /continue/i }))
+    expect(within(confirmDialog).getByRole('button', { name: /^cancel$/i })).toHaveFocus()
     expect(
       within(confirmDialog).getByText(/permanently delete science 202/i),
     ).toBeInTheDocument()

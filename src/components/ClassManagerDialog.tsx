@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Classroom } from '../model/types'
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog'
-import { NativeDialog } from './NativeDialog'
+import { DialogFrame, NativeDialog } from './NativeDialog'
 
 interface ClassManagerDialogProps {
   open: boolean
@@ -78,21 +78,12 @@ export function ClassManagerDialog({
         onClose={onClose}
         labelledBy="class-manager-title"
       >
-        <div className="w-[min(92vw,560px)] rounded-xl border-[3px] border-[#111111] bg-white p-6 text-[#111111] shadow-[6px_6px_0_#111111]">
-          <div className="flex items-center justify-between gap-3">
-            <h1 id="class-manager-title" className="text-2xl font-bold tracking-tight">
-              Manage Classes
-            </h1>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close dialog"
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#F7F5EE] hover:bg-[#EFF6FF]"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-
+        <DialogFrame
+          titleId="class-manager-title"
+          title="Manage Classes"
+          onClose={onClose}
+          widthClass="w-[min(92vw,560px)]"
+        >
           <form onSubmit={handleCreate} className="mt-5" noValidate>
             <label
               htmlFor="new-class-name-input"
@@ -116,7 +107,7 @@ export function ClassManagerDialog({
               />
               <button
                 type="submit"
-                className="tactile-press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#2563EB] px-4 text-sm font-bold text-white shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                className="tactile-press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#2563EB] px-4 text-sm font-bold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Add Class
@@ -173,7 +164,7 @@ export function ClassManagerDialog({
                           />
                           <button
                             type="submit"
-                            className="tactile-press inline-flex min-h-11 items-center gap-1 rounded-md border-2 border-[#111111] bg-[#2563EB] px-3 text-xs font-bold text-white shadow-[2px_2px_0_#111111]"
+                            className="tactile-press inline-flex min-h-11 items-center gap-1 rounded-md border-2 border-[#111111] bg-[#2563EB] px-3 text-xs font-bold text-white shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                           >
                             <Check className="h-4 w-4" aria-hidden="true" />
                             Save Name
@@ -181,7 +172,7 @@ export function ClassManagerDialog({
                           <button
                             type="button"
                             onClick={() => setEditingId(null)}
-                            className="min-h-11 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold"
+                            className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                           >
                             Cancel
                           </button>
@@ -209,7 +200,7 @@ export function ClassManagerDialog({
                             type="button"
                             onClick={() => startRename(cls)}
                             aria-label={`Rename ${cls.name}`}
-                            className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold shadow-[2px_2px_0_#111111] hover:bg-[#EFF6FF]"
+                            className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                           >
                             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                             Rename
@@ -218,7 +209,7 @@ export function ClassManagerDialog({
                             type="button"
                             onClick={() => setDeleteTarget(cls)}
                             aria-label={`Delete ${cls.name}`}
-                            className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold text-[#DC2626] shadow-[2px_2px_0_#111111] hover:bg-[#DC2626] hover:text-white"
+                            className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold text-[#DC2626] shadow-[3px_3px_0_#111111] hover:bg-[#DC2626] hover:text-white active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             Delete
@@ -236,12 +227,12 @@ export function ClassManagerDialog({
             <button
               type="button"
               onClick={onClose}
-              className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-[#111111] px-5 text-sm font-bold text-white shadow-[3px_3px_0_#2563EB] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+              className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-[#111111] px-5 text-sm font-bold text-white shadow-[4px_4px_0_#2563EB] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
             >
               Done
             </button>
           </div>
-        </div>
+        </DialogFrame>
       </NativeDialog>
 
       <ConfirmDeleteDialog

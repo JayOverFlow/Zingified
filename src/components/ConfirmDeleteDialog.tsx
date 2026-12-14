@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, X } from 'lucide-react'
-import { NativeDialog } from './NativeDialog'
+import { AlertTriangle } from 'lucide-react'
+import { DialogFrame, NativeDialog } from './NativeDialog'
 
 interface ConfirmDeleteDialogProps {
   open: boolean
@@ -13,7 +13,7 @@ interface ConfirmDeleteDialogProps {
 }
 
 /**
- * Two-step destructive confirmation native <dialog> that autofocuses Cancel.
+ * Two-step destructive confirmation native <dialog> that autofocuses Cancel on both steps.
  */
 export function ConfirmDeleteDialog({
   open,
@@ -30,9 +30,14 @@ export function ConfirmDeleteDialog({
   useEffect(() => {
     if (open) {
       setStep(1)
-      cancelRef.current?.focus()
     }
   }, [open])
+
+  useEffect(() => {
+    if (open) {
+      cancelRef.current?.focus()
+    }
+  }, [open, step])
 
   return (
     <NativeDialog
@@ -41,31 +46,20 @@ export function ConfirmDeleteDialog({
       labelledBy="confirm-delete-title"
       lightDismiss={false}
     >
-      <div className="w-[min(92vw,460px)] rounded-xl border-[3px] border-[#111111] bg-white p-6 text-[#111111] shadow-[6px_6px_0_#111111]">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#FEF2F2] text-[#DC2626]">
-              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <h1 id="confirm-delete-title" className="text-xl font-bold tracking-tight">
-              {title}
-            </h1>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label="Close dialog"
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#F7F5EE] hover:bg-[#EFF6FF]"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-
+      <DialogFrame
+        titleId="confirm-delete-title"
+        title={title}
+        onClose={onCancel}
+        widthClass="w-[min(92vw,460px)]"
+        leading={
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#FEF2F2] text-[#DC2626]">
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+          </span>
+        }
+      >
         <div className="mt-4 rounded-lg border-2 border-[#111111] bg-[#FEF2F2] p-4">
           {step === 1 ? (
-            <p className="text-sm font-semibold text-[#111111]">
-              {stepOneSummary}
-            </p>
+            <p className="text-sm font-semibold text-[#111111]">{stepOneSummary}</p>
           ) : (
             <p className="text-sm font-bold text-[#DC2626]">
               Permanently delete {itemLabel}? {stepTwoWarning}
@@ -79,12 +73,13 @@ export function ConfirmDeleteDialog({
             type="button"
             autoFocus
             onClick={onCancel}
-            className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold shadow-[4px_4px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
           >
             Cancel
           </button>
           {step === 1 ? (
             <button
+              key="step-1-continue"
               type="button"
               onClick={() => setStep(2)}
               className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-[#DC2626] px-4 text-sm font-bold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
@@ -93,6 +88,7 @@ export function ConfirmDeleteDialog({
             </button>
           ) : (
             <button
+              key="step-2-confirm"
               type="button"
               onClick={() => {
                 onConfirmDelete()
@@ -104,7 +100,7 @@ export function ConfirmDeleteDialog({
             </button>
           )}
         </div>
-      </div>
+      </DialogFrame>
     </NativeDialog>
   )
 }

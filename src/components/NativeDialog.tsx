@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { X } from 'lucide-react'
 
 interface NativeDialogProps {
   open: boolean
@@ -96,5 +97,47 @@ export function NativeDialog({
     >
       {open ? children : null}
     </dialog>
+  )
+}
+
+interface DialogFrameProps {
+  titleId: string
+  title: string
+  onClose: () => void
+  leading?: ReactNode
+  widthClass?: string
+  children: ReactNode
+}
+
+export function DialogFrame({
+  titleId,
+  title,
+  onClose,
+  leading,
+  widthClass = 'w-[min(92vw,480px)]',
+  children,
+}: DialogFrameProps) {
+  return (
+    <div
+      className={`${widthClass} rounded-xl border-[3px] border-[#111111] bg-white p-6 text-[#111111] shadow-[4px_4px_0_#111111]`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          {leading}
+          <h1 id={titleId} className="text-2xl font-bold tracking-tight">
+            {title}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close dialog"
+          className="tactile-press flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#F7F5EE] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+      {children}
+    </div>
   )
 }

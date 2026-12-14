@@ -29,34 +29,6 @@ export function createId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
 }
 
-export function getLocalDateKey(date = new Date()): string {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-export function getAttendanceSummary(
-  activeClass: Classroom | null,
-  dateKey = getLocalDateKey(),
-): { total: number; present: number; late: number; absent: number; here: number } {
-  if (!activeClass) {
-    return { total: 0, present: 0, late: 0, absent: 0, here: 0 }
-  }
-  const exceptions = activeClass.attendanceByDate[dateKey] ?? {}
-  let late = 0
-  let absent = 0
-  for (const student of activeClass.students) {
-    const status = exceptions[student.id]
-    if (status === 'late') late++
-    else if (status === 'absent') absent++
-  }
-  const total = activeClass.students.length
-  const present = total - late - absent
-  const here = total - absent
-  return { total, present, late, absent, here }
-}
-
 function sanitizeStudent(raw: unknown): Student | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
@@ -194,17 +166,7 @@ export function saveDocument(doc: ZingifiedDocument): SaveResult {
     return {
       ok: false,
       message:
-        'Browser storage is full — export a Backup before closing or your latest changes may be lost.',
+        'Browser storage is full — changes could not be saved. Free up browser storage space.',
     }
-  }
-}
-
-export function requestPersistentStorage(): void {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
-      void navigator.storage.persist()
-    }
-  } catch {
-    // Ignore unsupported environments
   }
 }

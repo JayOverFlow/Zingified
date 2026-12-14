@@ -9,7 +9,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react'
-import { getAttendanceSummary } from '../model/storage'
+import { getAttendanceSummary } from '../model/classroom'
 import { TOOLS } from '../model/tools'
 import type { Classroom, ToolId } from '../model/types'
 import { ToolIcon } from './ToolIcon'

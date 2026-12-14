@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { X } from 'lucide-react'
-import { NativeDialog } from './NativeDialog'
+import { DialogFrame, NativeDialog } from './NativeDialog'
 
 interface CreateClassDialogProps {
   open: boolean
@@ -35,21 +34,12 @@ export function CreateClassDialog({
 
   return (
     <NativeDialog open={open} onClose={onClose} labelledBy="create-class-title">
-      <div className="w-[min(92vw,440px)] rounded-xl border-[3px] border-[#111111] bg-white p-6 text-[#111111] shadow-[6px_6px_0_#111111]">
-        <div className="flex items-center justify-between gap-3">
-          <h1 id="create-class-title" className="text-2xl font-bold tracking-tight">
-            Create Class
-          </h1>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#F7F5EE] hover:bg-[#EFF6FF]"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-
+      <DialogFrame
+        titleId="create-class-title"
+        title="Create Class"
+        onClose={onClose}
+        widthClass="w-[min(92vw,440px)]"
+      >
         <form onSubmit={handleSubmit} className="mt-5 space-y-5" noValidate>
           <div>
             <label
@@ -87,7 +77,7 @@ export function CreateClassDialog({
             <button
               type="button"
               onClick={onClose}
-              className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+              className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
             >
               Cancel
             </button>
@@ -99,7 +89,7 @@ export function CreateClassDialog({
             </button>
           </div>
         </form>
-      </div>
+      </DialogFrame>
     </NativeDialog>
   )
 }

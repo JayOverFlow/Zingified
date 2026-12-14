@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Pencil, Plus, Presentation, Settings2, Users } from 'lucide-react'
 import { AVATAR_OPTIONS } from '../model/avatars'
-import { getAttendanceSummary } from '../model/storage'
+import { getAttendanceSummary } from '../model/classroom'
 import type { AvatarId, Classroom, Student } from '../model/types'
 import { DoodleAvatar } from './DoodleAvatar'
 import { StudentModal } from './StudentModal'
@@ -32,7 +32,7 @@ export function RosterModeToggle({
         type="button"
         onClick={() => onChangeManageMode(false)}
         aria-pressed={!manageMode}
-        className={`inline-flex min-h-10 items-center gap-1.5 rounded px-3 text-xs font-extrabold uppercase ${
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-bold uppercase ${
           !manageMode ? 'bg-[#111111] text-[#60A5FA]' : 'text-[#111111] hover:bg-[#EFF6FF]'
         }`}
       >
@@ -43,7 +43,7 @@ export function RosterModeToggle({
         type="button"
         onClick={() => onChangeManageMode(true)}
         aria-pressed={manageMode}
-        className={`inline-flex min-h-10 items-center gap-1.5 rounded px-3 text-xs font-extrabold uppercase ${
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-bold uppercase ${
           manageMode ? 'bg-[#111111] text-[#60A5FA]' : 'text-[#111111] hover:bg-[#EFF6FF]'
         }`}
       >
@@ -89,7 +89,7 @@ export function RosterTool({
             <p className="font-mono-num text-3xl font-extrabold tracking-tight sm:text-4xl">
               {summary.here}
               <span className="text-xl text-neutral-500">/{summary.total}</span>
-              <span className="ml-2 text-xl font-bold tracking-normal uppercase">
+              <span className="font-space ml-2 text-xl font-bold tracking-normal uppercase">
                 Here
               </span>
             </p>
@@ -142,7 +142,7 @@ export function RosterTool({
                 className="tactile-press flex min-h-[190px] flex-col items-center justify-center gap-2 rounded-xl border-[3px] border-dashed border-[#2563EB] bg-[#EFF6FF] p-4 text-[#2563EB] hover:bg-white"
               >
                 <Plus className="h-8 w-8" aria-hidden="true" />
-                <span className="text-sm font-extrabold uppercase">Add Student</span>
+                <span className="text-sm font-bold uppercase">Add Student</span>
               </button>
             )}
 
@@ -159,7 +159,7 @@ export function RosterTool({
                         setModalState({ open: true, mode: 'edit', student })
                       }
                       aria-label={`Edit ${student.name}`}
-                      className="tactile-press inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-2.5 text-xs font-extrabold hover:bg-[#111111] hover:text-[#60A5FA]"
+                      className="tactile-press inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-2.5 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[#111111] hover:text-[#60A5FA] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       Edit / Delete
