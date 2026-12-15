@@ -1,0 +1,506 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { STORAGE_KEY } from './model/types'
+
+function installAudioMock() {
+  const createOscillator = vi.fn(() => ({
+    type: 'triangle',
+    frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+    connect: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+  }))
+  const createGain = vi.fn(() => ({
+    gain: {
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    },
+    connect: vi.fn(),
+  }))
+  vi.stubGlobal(
+    'AudioContext',
+    vi.fn(() => ({
+      currentTime: 0,
+      state: 'running',
+      destination: {},
+      resume: vi.fn().mockResolvedValue(undefined),
+      createOscillator,
+      createGain,
+    })),
+  )
+  return { createOscillator }
+}
+
+function installReducedMotionMock(matches: boolean) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' ? matches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  )
+}
+
+async function setupClassWithStudents(
+  user: ReturnType<typeof userEvent.setup>,
+  className: string,
+  studentNames: string[],
+) {
+  if (screen.queryByRole('button', { name: /create first class/i })) {
+    await user.click(screen.getByRole('button', { name: /create first class/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create class/i })
+    await user.type(within(createDialog).getByLabelText(/class name/i), className)
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+  } else {
+    await user.click(screen.getByRole('button', { name: /manage classes/i }))
+    const managerDialog = screen.getByRole('dialog', { name: /manage classes/i })
+    await user.type(within(managerDialog).getByLabelText(/new class name/i), className)
+    await user.click(within(managerDialog).getByRole('button', { name: /add class/i }))
+    await user.click(within(managerDialog).getByRole('button', { name: /done/i }))
+  }
+
+  await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+  for (const name of studentNames) {
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const addDialog = screen.getByRole('dialog', { name: /add student/i })
+    await user.type(within(addDialog).getByLabelText(/student name/i), name)
+    await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+  }
+  await user.click(screen.getByRole('button', { name: /^classroom$/i }))
+}
+
+async function openSkinStage(
+  user: ReturnType<typeof userEvent.setup>,
+  skinName: string,
+) {
+  const dock = screen.getByRole('complementary', { name: /tool dock/i })
+  await user.click(within(dock).getByRole('button', { name: /name picker/i }))
+  const card = screen.getByRole('heading', { name: skinName }).closest('article')!
+  await user.click(within(card).getByRole('button', { name: /open stage/i }))
+  return screen.getByRole('region', { name: new RegExp(`${skinName} stage`, 'i') })
+}
+
+describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('Spin Wheel renders unpicked eligible Students, spins with ticks/Mute, removes picked winner from wheel, and supports reduced motion', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+      'Zoe Diaz',
+    ])
+
+    // Mark Leo Patel Late (stays eligible) and Zoe Diaz Absent (excluded)
+    await user.click(screen.getByRole('button', { name: /leo patel: present/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: present/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: late/i }))
+
+    const stage = await openSkinStage(user, 'Spin Wheel')
+    const wheelImg = within(stage).getByRole('img', {
+      name: /spin wheel showing 3/i,
+    })
+    expect(within(wheelImg).getByText('Maya')).toBeInTheDocument()
+    expect(within(wheelImg).getByText('Leo')).toBeInTheDocument()
+    expect(within(wheelImg).getByText('Amara')).toBeInTheDocument()
+    expect(within(wheelImg).queryByText('Zoe')).not.toBeInTheDocument()
+
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
+
+    // Trigger via Space
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    expect(within(stage).getByRole('button', { name: /spinning wheel/i })).toBeDisabled()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(createOscillator).toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+
+    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
+    const winner1 = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    expect(['Maya Lin', 'Leo Patel', 'Amara Okafor']).toContain(winner1)
+    fireEvent.click(within(spotlight).getByRole('button', { name: /good try/i }))
+    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Wheel now shows 2 remaining unpicked Students
+    expect(
+      within(stage).getByRole('img', { name: /spin wheel showing 2/i }),
+    ).toBeInTheDocument()
+
+    // Mute and spin via Spin Wheel button -> silent
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).classes[0].pointAwards).toHaveLength(1)
+  }, 15_000)
+
+  it('Spin Wheel reveals instantaneously when prefers-reduced-motion is enabled', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
+    const stage = await openSkinStage(user, 'Spin Wheel')
+
+    await user.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('Mystery Card Flip supports picking numbered cards #1–#6, automatic Shuffle & Flip (Space), Mute, and reduced motion', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+    const stage = await openSkinStage(user, 'Mystery Card Flip')
+
+    for (let n = 1; n <= 6; n++) {
+      expect(
+        within(stage).getByRole('button', { name: new RegExp(`mystery card #?${n}`, 'i') }),
+      ).toBeInTheDocument()
+    }
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+
+    // Manual class choice: click card #4
+    fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?4/i }))
+    expect(within(stage).getByRole('button', { name: /shuffling deck/i })).toBeDisabled()
+
+    act(() => {
+      vi.advanceTimersByTime(1800)
+    })
+    expect(within(stage).getByText(/card #4 winner/i)).toBeInTheDocument()
+    expect(createOscillator).toHaveBeenCalled()
+
+    const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
+    fireEvent.click(within(spotlight1).getByRole('button', { name: /nailed it/i }))
+    fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Mute and trigger automatic Shuffle & Flip via Space -> silent
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    act(() => {
+      vi.advanceTimersByTime(1800)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('Mystery Card Flip reveals chosen card #2 instantaneously when prefers-reduced-motion is enabled', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
+    const stage = await openSkinStage(user, 'Mystery Card Flip')
+
+    await user.click(within(stage).getByRole('button', { name: /mystery card #?2/i }))
+    expect(await within(stage).findByText(/card #2 winner/i)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('Gacha Capsule runs crank -> tumble -> drop -> pop-open reveal with sound/Mute and Space trigger', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+    const stage = await openSkinStage(user, 'Gacha Capsule')
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+
+    fireEvent.click(within(stage).getByRole('button', { name: /^turn crank$/i }))
+    expect(within(stage).getByText(/mixing capsules/i)).toBeInTheDocument()
+    expect(createOscillator).toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(1100)
+    })
+    expect(within(stage).getByText(/popping open/i)).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1500)
+    })
+    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
+    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    expect(within(stage).getByText(winnerName)).toBeInTheDocument()
+    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Mute and trigger via Space -> silent
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    act(() => {
+      vi.advanceTimersByTime(2600)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('Gacha Capsule opens capsule instantaneously when prefers-reduced-motion is enabled', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
+    const stage = await openSkinStage(user, 'Gacha Capsule')
+
+    await user.click(within(stage).getByRole('button', { name: /turn gacha crank/i }))
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('Horse Race renders up to 6 lanes from eligible pool, runs photo finish with sound/Mute and Space trigger', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+      'Zoe Diaz',
+      'Samir Khan',
+      'Nora Wu',
+      'Eli Brooks',
+    ])
+    // Mark Zoe Diaz Absent -> 6 eligible Students
+    await user.click(screen.getByRole('button', { name: /zoe diaz: present/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: late/i }))
+
+    const stage = await openSkinStage(user, 'Horse Race')
+    expect(within(stage).getByText(/classroom derby · 6 lanes/i)).toBeInTheDocument()
+    expect(within(stage).queryByText('Zoe')).not.toBeInTheDocument()
+
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
+
+    fireEvent.click(within(stage).getByRole('button', { name: /^start race$/i }))
+    expect(within(stage).getByRole('button', { name: /racing to finish/i })).toBeDisabled()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(createOscillator).toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
+    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    expect(winnerName).not.toBe('Zoe Diaz')
+    expect(
+      within(stage).getByText(new RegExp(`photo finish: ${winnerName.split(' ')[0]}!`, 'i')),
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Mute and trigger via Space -> silent
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('Horse Race finishes instantaneously when prefers-reduced-motion is enabled', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
+    const stage = await openSkinStage(user, 'Horse Race')
+
+    await user.click(within(stage).getByRole('button', { name: /^start race$/i }))
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('Claw Machine excludes benched Students, runs glide -> drop -> grab -> hoist with sound/Mute and Space trigger', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+    const stage = await openSkinStage(user, 'Claw Machine')
+
+    // Bench Amara Okafor in Live Fairness Pool rail
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    await user.click(within(rail).getByRole('button', { name: /bench amara okafor/i }))
+    expect(within(stage).queryByText('Amara')).not.toBeInTheDocument()
+    expect(within(stage).getByText('Maya')).toBeInTheDocument()
+    expect(within(stage).getByText('Leo')).toBeInTheDocument()
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    fireEvent.click(within(stage).getByRole('button', { name: /^drop claw$/i }))
+    expect(within(stage).getByText(/^gliding$/i)).toBeInTheDocument()
+    expect(createOscillator).toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(stage).getByText(/^dropping$/i)).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(800)
+    })
+    expect(within(stage).getByText(/^grabbing$/i)).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(within(stage).getByText(/^hoisting$/i)).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(900)
+    })
+    expect(within(stage).getByText(/^caught$/i)).toBeInTheDocument()
+    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
+    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    expect(['Maya Lin', 'Leo Patel']).toContain(winnerName)
+
+    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Mute and trigger via Space -> silent
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    act(() => {
+      vi.advanceTimersByTime(3100)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('Claw Machine hoists caught Student instantaneously when prefers-reduced-motion is enabled', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
+    const stage = await openSkinStage(user, 'Claw Machine')
+
+    await user.click(within(stage).getByRole('button', { name: /^drop claw$/i }))
+    expect(await within(stage).findByText(/^caught$/i)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('shares the fair no-repeat Live Pool across skins and persists stage Set Default across remounts', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+
+    // Open Spin Wheel, star it as Default from stage, pick 1 Student
+    const wheelStage = await openSkinStage(user, 'Spin Wheel')
+    await user.click(screen.getByRole('button', { name: /set wheel default/i }))
+    expect(
+      screen.getByRole('button', { name: /default skin for class/i }),
+    ).toBeDisabled()
+
+    await user.click(within(wheelStage).getByRole('button', { name: /spin wheel/i }))
+    const sp1 = await screen.findByRole('dialog', { name: /selected student/i })
+    const picked1 = within(sp1).getByRole('heading', { level: 3 }).textContent!.trim()
+    await user.click(within(sp1).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Switch to Claw Machine -> already-picked Student is in Picked This Round & excluded from bin
+    await user.click(screen.getByRole('button', { name: /all 6 skins/i }))
+    const clawCard = screen.getByRole('heading', { name: 'Claw Machine' }).closest('article')!
+    await user.click(within(clawCard).getByRole('button', { name: /open stage/i }))
+    const clawStage = screen.getByRole('region', { name: /claw machine stage/i })
+
+    const picked1First = picked1.split(' ')[0]
+    expect(within(clawStage).queryByText(picked1First)).not.toBeInTheDocument()
+
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
+
+    firstRender.unmount()
+    render(<App />)
+    const dock = screen.getByRole('complementary', { name: /tool dock/i })
+    await user.click(within(dock).getByRole('button', { name: /name picker/i }))
+    expect(
+      screen.getByRole('button', { name: /set spin wheel as default/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+  }, 15_000)
+})

@@ -3,10 +3,13 @@ import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
 
-export type PickerPhase = 'idle' | 'running' | 'revealed'
+import type { PickerPhase } from './types'
+
+export type { PickerPhase }
 
 interface SlotMachineSkinProps {
   eligible: Student[]
+  remaining?: Student[]
   winner: Student | null
   phase: PickerPhase
   muted: boolean

@@ -3,6 +3,9 @@ export type PickerSoundEffect =
   | 'tick'
   | 'clunk'
   | 'lever'
+  | 'crank'
+  | 'grab'
+  | 'flip'
   | 'reveal'
   | 'skip'
   | 'undo'
@@ -76,6 +79,18 @@ export function playPickerSound(
       case 'lever':
         beep(260, 0.14, 'sawtooth', 0.08, 0, 140)
         beep(380, 0.09, 'triangle', 0.09, 0.12, 520)
+        break
+      case 'crank':
+        beep(340, 0.05, 'square', 0.05, 0)
+        beep(390, 0.05, 'square', 0.05, 0.08)
+        beep(440, 0.05, 'square', 0.05, 0.16)
+        break
+      case 'grab':
+        beep(300, 0.08, 'square', 0.08, 0, 180)
+        beep(480, 0.09, 'triangle', 0.09, 0.07)
+        break
+      case 'flip':
+        beep(420, 0.09, 'triangle', 0.09, 0, 680)
         break
       case 'reveal':
         beep(523.25, 0.12, 'triangle', 0.12, 0)
