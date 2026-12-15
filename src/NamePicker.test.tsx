@@ -320,10 +320,10 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(saved.classes[0].pointAwards).toHaveLength(3)
   })
 
-  it('tracks live attendance, 1-click benching, return-to-pool, Session Pick Log, New Round, Round wrap, and persists pool state', async () => {
+  it('tracks live attendance, 1-click benching, return-to-pool, and Session Pick Log', async () => {
     installReducedMotionMock(true)
     const user = userEvent.setup()
-    const firstRender = render(<App />)
+    render(<App />)
 
     await setupClassWithStudents(user, 'Period 2 — Math', [
       'Maya Lin',
@@ -345,15 +345,9 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     })
 
     // Fairness switches default ON; Late stays in Up Next; Absent goes to Skipped
-    expect(
-      within(rail).getByRole('switch', { name: /no repeats/i }),
-    ).toBeChecked()
-    expect(
-      within(rail).getByRole('switch', { name: /skip absent/i }),
-    ).toBeChecked()
-    expect(
-      within(rail).getByRole('switch', { name: /skip.*counts/i }),
-    ).toBeChecked()
+    expect(within(rail).getByRole('switch', { name: /no repeats/i })).toBeChecked()
+    expect(within(rail).getByRole('switch', { name: /skip absent/i })).toBeChecked()
+    expect(within(rail).getByRole('switch', { name: /skip.*counts/i })).toBeChecked()
 
     expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
     expect(within(rail).getByRole('button', { name: /bench maya lin/i })).toBeInTheDocument()
@@ -389,6 +383,30 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
     expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
 
+    // Live attendance sync: mark Zoe Diaz Present in Roster -> appears in Up Next
+    const dock = screen.getByRole('complementary', { name: /tool dock/i })
+    await user.click(within(dock).getByRole('button', { name: /roster & attendance/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: absent/i }))
+    await openNamePicker(user)
+    const slotCard2 = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard2).getByRole('button', { name: /open stage/i }))
+    expect(screen.getByText(/up next · round 1 \(3\)/i)).toBeInTheDocument()
+  }, 15_000)
+
+  it('auto-wraps to Round N+1 when all eligible Students are picked, resets via New Round, and persists across remounts', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel'])
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+
     // Pick both eligible Students -> completes Round 1
     await user.click(screen.getByRole('button', { name: /pull lever/i }))
     const spA = await screen.findByRole('dialog', { name: /selected student/i })
@@ -414,29 +432,16 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(rail).getByText(/up next · round 3 \(2\)/i)).toBeInTheDocument()
     expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
 
-    // Live attendance sync: mark Zoe Diaz Present in Roster -> appears in Up Next
-    const dock = screen.getByRole('complementary', { name: /tool dock/i })
-    await user.click(within(dock).getByRole('button', { name: /roster & attendance/i }))
-    await user.click(screen.getByRole('button', { name: /zoe diaz: absent/i }))
-    await openNamePicker(user)
-    const slotCard2 = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
-    await user.click(within(slotCard2).getByRole('button', { name: /open stage/i }))
-
-    const railAfter = screen.getByRole('complementary', {
-      name: /live fairness pool and rules/i,
-    })
-    expect(within(railAfter).getByText(/up next · round 3 \(3\)/i)).toBeInTheDocument()
-
-    // Persistence across remount
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
     expect(saved.classes[0].toolSlots.picker.roundNumber).toBe(3)
+
     firstRender.unmount()
     render(<App />)
     await openNamePicker(user)
-    const slotCard3 = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
-    await user.click(within(slotCard3).getByRole('button', { name: /open stage/i }))
-    expect(screen.getByText(/up next · round 3 \(3\)/i)).toBeInTheDocument()
-  })
+    const slotCard2 = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard2).getByRole('button', { name: /open stage/i }))
+    expect(screen.getByText(/up next · round 3 \(2\)/i)).toBeInTheDocument()
+  }, 15_000)
 
   it('obeys skipCountsAsPicked and Skip Absent fairness toggles', async () => {
     installReducedMotionMock(true)

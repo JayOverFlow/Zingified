@@ -41,6 +41,11 @@ export interface PickerToolSlot {
   roundNumber: number
 }
 
+export interface LeaderboardToolSlot {
+  termLabel: string
+  lastResetAt: string | null
+}
+
 export interface Student {
   id: string
   name: string
