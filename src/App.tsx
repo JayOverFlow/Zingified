@@ -50,8 +50,21 @@ import {
   type ToolId,
   type ZingifiedDocument,
 } from './model/types'
+import {
+  buildBackupEnvelope,
+  buildClassFileEnvelope,
+  commitBackupImport,
+  downloadZingifiedFile,
+  getBackupFilename,
+  getBackupOverdueDays,
+  getClassFilename,
+  importClassFile,
+  requestPersistentStorage,
+  type PreparedBackupImport,
+} from './model/transfer'
 import { updateTimerToolSlot, useGlobalTimer } from './model/timer'
 import { AppShell } from './components/AppShell'
+import { BackupDialog, StorageQuotaDialog } from './components/BackupDialog'
 import {
   CelebrationToast,
   type CelebrationToastData,
@@ -87,8 +100,10 @@ export default function App() {
   const [rulesOpen, setRulesOpen] = useState(false)
   const [savedOpen, setSavedOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [quotaDialogDismissed, setQuotaDialogDismissed] = useState(false)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
+  const [backupDialogOpen, setBackupDialogOpen] = useState(false)
   const [hooksWizardKey, setHooksWizardKey] = useState(0)
   const [imageStorageWarning, setImageStorageWarning] = useState<string | null>(
     null,
@@ -97,9 +112,10 @@ export default function App() {
   const [celebrationToast, setCelebrationToast] =
     useState<CelebrationToastData | null>(null)
 
-  // Sweep unreferenced IndexedDB image Blobs on app startup
+  // Sweep unreferenced IndexedDB image Blobs and request persistent storage on startup
   useEffect(() => {
     void sweepOrphanedImageBlobs(getReferencedImageIds(doc.hooks))
+    void requestPersistentStorage()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -118,7 +134,13 @@ export default function App() {
     setDoc((prev) => {
       const next = updater(prev)
       const result = saveDocument(next)
-      setSaveError(result.ok ? null : result.message)
+      if (result.ok) {
+        setSaveError(null)
+        setQuotaDialogDismissed(false)
+      } else {
+        setSaveError(result.message)
+        setQuotaDialogDismissed(false)
+      }
       return next
     })
   }
@@ -457,6 +479,54 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateGroupMakerToolSlot(c, updater))
   }
 
+  const handleExportBackup = async () => {
+    const now = new Date()
+    const nowIso = now.toISOString()
+    const envelope = await buildBackupEnvelope(doc, nowIso)
+    downloadZingifiedFile(getBackupFilename(now), envelope)
+    updateDoc((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        lastBackupAt: nowIso,
+      },
+    }))
+  }
+
+  const handleImportBackup = async (
+    prepared: PreparedBackupImport,
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    const res = await commitBackupImport(prepared, doc.hooks)
+    if (!res.ok) return res
+    setDoc(res.doc)
+    setSaveError(null)
+    setCelebrationToast(null)
+    return { ok: true }
+  }
+
+  const handleExportClassFile = (cls: Classroom) => {
+    const envelope = buildClassFileEnvelope(cls)
+    downloadZingifiedFile(getClassFilename(cls.name), envelope)
+  }
+
+  const handleImportClassFile = (
+    rawJson: string,
+  ): { ok: true; className: string } | { ok: false; message: string } => {
+    const res = importClassFile(rawJson, doc.classes)
+    if (!res.ok) return res
+    updateDoc((prev) => ({
+      ...prev,
+      classes: [...prev.classes, res.classroom],
+      settings: {
+        ...prev.settings,
+        lastSelectedClassId: res.classroom.id,
+      },
+    }))
+    return { ok: true, className: res.classroom.name }
+  }
+
+  const backupNudgeDays = getBackupOverdueDays(doc.settings.lastBackupAt)
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -471,6 +541,11 @@ export default function App() {
           }))
         }
         onOpenClassManager={() => setClassManagerOpen(true)}
+        onOpenBackup={() => setBackupDialogOpen(true)}
+        backupNudgeDays={backupNudgeDays}
+        onQuickExportBackup={() => {
+          void handleExportBackup()
+        }}
         muted={doc.settings.muted}
         onToggleMute={() =>
           updateDoc((prev) => ({
@@ -478,7 +553,7 @@ export default function App() {
             settings: { ...prev.settings, muted: !prev.settings.muted },
           }))
         }
-        saveError={saveError}
+        saveError={quotaDialogDismissed ? saveError : null}
         headerExtra={
           (activeTool === 'roster' || activeTool === 'picker') && activeClass ? (
             <>
@@ -594,6 +669,7 @@ export default function App() {
             onAwardPoints={awardPoints}
             onUndoLastPoint={undoLastPoint}
             onResetLeaderboard={resetLeaderboard}
+            onExportBackup={handleExportBackup}
           />
         ) : activeTool === 'groups' ? (
           <GroupMakerTool
@@ -643,6 +719,25 @@ export default function App() {
         onCreateClass={createClass}
         onRenameClass={renameClass}
         onDeleteClass={deleteClass}
+        onExportClassFile={handleExportClassFile}
+        onImportClassFile={handleImportClassFile}
+      />
+
+      <BackupDialog
+        open={backupDialogOpen}
+        onClose={() => setBackupDialogOpen(false)}
+        classCount={doc.classes.length}
+        hookCount={doc.hooks.length}
+        lastBackupAt={doc.settings.lastBackupAt}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
+      />
+
+      <StorageQuotaDialog
+        open={Boolean(saveError) && !quotaDialogDismissed}
+        message={saveError ?? ''}
+        onDismiss={() => setQuotaDialogDismissed(true)}
+        onExportBackup={handleExportBackup}
       />
 
       <CelebrationToast

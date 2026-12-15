@@ -16,7 +16,7 @@ interface TermResetDialogProps {
   totalClassPoints: number
   lastBackupAt: string | null
   onConfirmReset: (nextTermLabel: string) => void
-  onExportBackup?: () => void
+  onExportBackup?: () => void | Promise<void>
 }
 
 export function TermResetDialog({
@@ -49,9 +49,9 @@ export function TermResetDialog({
 
   const leader = standings[0]
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!onExportBackup) return
-    onExportBackup()
+    await onExportBackup()
     setExportedThisOpen(true)
   }
 

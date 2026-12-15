@@ -86,7 +86,7 @@ interface LeaderboardToolProps {
   onAwardPoints: (studentId: string, amount: number) => void
   onUndoLastPoint: () => void
   onResetLeaderboard: (nextTermLabel: string) => void
-  onExportBackup?: () => void
+  onExportBackup?: () => void | Promise<void>
 }
 
 export function LeaderboardTool({
