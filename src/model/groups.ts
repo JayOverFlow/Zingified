@@ -1,4 +1,5 @@
 import { getLocalDateKey, getStudentStatus } from './classroom'
+import { createId } from './storage'
 import type {
   Classroom,
   GroupMakerToolSlot,
@@ -183,9 +184,32 @@ export function getGroupMakerToolSlot(cls: Classroom): GroupMakerToolSlot {
       )
     : []
 
-  const savedPresets: GroupSavedPreset[] = Array.isArray(r.savedPresets)
-    ? (r.savedPresets as GroupSavedPreset[])
-    : []
+  const savedPresets: GroupSavedPreset[] = []
+  if (Array.isArray(r.savedPresets)) {
+    for (const rawPreset of r.savedPresets) {
+      if (!rawPreset || typeof rawPreset !== 'object') continue
+      const p = rawPreset as Record<string, unknown>
+      if (typeof p.id !== 'string' || typeof p.label !== 'string') continue
+      const label = p.label.trim()
+      if (!label) continue
+      const pTeams = Array.isArray(p.teams)
+        ? p.teams
+            .map((t, idx) => sanitizeTeam(t, idx, validStudentIds))
+            .filter((t): t is GroupTeam => t !== null)
+        : []
+      savedPresets.push({
+        id: p.id,
+        label,
+        savedAt: typeof p.savedAt === 'string' ? p.savedAt : '',
+        mode: VALID_MODES.includes(p.mode as GroupMode)
+          ? (p.mode as GroupMode)
+          : 'byTeams',
+        teamCount: clampStepper(p.teamCount, 4),
+        teamSize: clampStepper(p.teamSize, 3),
+        teams: pTeams,
+      })
+    }
+  }
 
   return {
     mode,
@@ -258,8 +282,12 @@ export function getEligibleAndSkipped(
     const status = getStudentStatus(cls, s.id, dateKey)
     if (status === 'absent') {
       absent.push(s)
-      if (!slot.skipAbsent && !excludedSet.has(s.id)) {
-        eligible.push(s)
+      if (!slot.skipAbsent) {
+        if (excludedSet.has(s.id)) {
+          benched.push(s)
+        } else {
+          eligible.push(s)
+        }
       }
       continue
     }
@@ -329,6 +357,43 @@ function countKeepApartViolations(
   return violations
 }
 
+function repairKeepApart(
+  buckets: string[][],
+  lockedSet: Set<string>,
+  pairs: [string, string][],
+): void {
+  if (pairs.length === 0 || buckets.length < 2) return
+  let current = countKeepApartViolations(buckets, pairs)
+  if (current === 0) return
+
+  let improved = true
+  while (improved && current > 0) {
+    improved = false
+    for (let t1 = 0; t1 < buckets.length && !improved; t1++) {
+      for (let i1 = 0; i1 < buckets[t1].length && !improved; i1++) {
+        const s1 = buckets[t1][i1]
+        if (lockedSet.has(s1)) continue
+        for (let t2 = t1 + 1; t2 < buckets.length && !improved; t2++) {
+          for (let i2 = 0; i2 < buckets[t2].length && !improved; i2++) {
+            const s2 = buckets[t2][i2]
+            if (lockedSet.has(s2)) continue
+            buckets[t1][i1] = s2
+            buckets[t2][i2] = s1
+            const next = countKeepApartViolations(buckets, pairs)
+            if (next < current) {
+              current = next
+              improved = true
+            } else {
+              buckets[t1][i1] = s1
+              buckets[t2][i2] = s2
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 export interface DealResult {
   teams: GroupTeam[]
   dealOrder: { studentId: string; teamIndex: number }[]
@@ -373,11 +438,10 @@ export function dealTeams(
   let bestViolations = Number.POSITIVE_INFINITY
   let bestOrder: { studentId: string; teamIndex: number }[] = []
 
-  const attempts = slot.keepApartPairs.length > 0 ? 28 : 1
+  const attempts = slot.keepApartPairs.length > 0 ? 32 : 1
   for (let attempt = 0; attempt < attempts; attempt++) {
     const candidate = lockedBuckets.map((b) => [...b])
     const shuffled = shuffleArray(unlockedIds)
-    const order: { studentId: string; teamIndex: number }[] = []
 
     for (const sid of shuffled) {
       let minLen = Number.POSITIVE_INFINITY
@@ -389,15 +453,31 @@ export function dealTeams(
         }
       }
       candidate[targetIdx].push(sid)
-      order.push({ studentId: sid, teamIndex: targetIdx })
     }
 
     const v = countKeepApartViolations(candidate, slot.keepApartPairs)
     if (v < bestViolations) {
       bestViolations = v
       bestBuckets = candidate
-      bestOrder = order
       if (v === 0) break
+    }
+  }
+
+  if (bestViolations > 0 && count > 1) {
+    repairKeepApart(bestBuckets, lockedSet, slot.keepApartPairs)
+  }
+
+  // Build round-robin dealOrder matching final buckets (unlocked students only)
+  const unlockedByBucket = bestBuckets.map((b) =>
+    b.filter((id) => !lockedSet.has(id)),
+  )
+  const maxUnlocked = Math.max(0, ...unlockedByBucket.map((b) => b.length))
+  for (let round = 0; round < maxUnlocked; round++) {
+    for (let tIdx = 0; tIdx < count; tIdx++) {
+      const sid = unlockedByBucket[tIdx][round]
+      if (sid) {
+        bestOrder.push({ studentId: sid, teamIndex: tIdx })
+      }
     }
   }
 
@@ -457,6 +537,12 @@ export function swapTeamStudents(
   teams[a.tIdx].memberIds[a.mIdx] = studentBId
   teams[b.tIdx].memberIds[b.mIdx] = studentAId
 
+  for (const team of teams) {
+    if (team.captainId && !team.memberIds.includes(team.captainId)) {
+      team.captainId = slot.pickCaptains ? (team.memberIds[0] ?? null) : null
+    }
+  }
+
   const nextLocked = { ...slot.lockedByTeam }
   if (nextLocked[studentAId]) nextLocked[studentAId] = teams[b.tIdx].id
   if (nextLocked[studentBId]) nextLocked[studentBId] = teams[a.tIdx].id
@@ -472,9 +558,14 @@ export function moveStudentToTeam(
   if (!slot.teams.some((t) => t.id === targetTeamId)) return slot
   const teams = slot.teams.map((t) => {
     const without = t.memberIds.filter((id) => id !== studentId)
-    return t.id === targetTeamId
-      ? { ...t, memberIds: [...without, studentId] }
-      : { ...t, memberIds: without }
+    const memberIds = t.id === targetTeamId ? [...without, studentId] : without
+    const captainId =
+      t.captainId && memberIds.includes(t.captainId)
+        ? t.captainId
+        : slot.pickCaptains
+          ? (memberIds[0] ?? null)
+          : null
+    return { ...t, memberIds, captainId }
   })
   const nextLocked = { ...slot.lockedByTeam }
   if (nextLocked[studentId]) nextLocked[studentId] = targetTeamId
@@ -553,5 +644,163 @@ export function resetTeamScores(slot: GroupMakerToolSlot): GroupMakerToolSlot {
   return {
     ...slot,
     teams: slot.teams.map((t) => ({ ...t, score: 0 })),
+  }
+}
+
+export function getActiveRulesCount(slot: GroupMakerToolSlot): number {
+  return (
+    slot.keepApartPairs.length +
+    (slot.pickCaptains ? 1 : 0) +
+    (!slot.skipAbsent ? 1 : 0)
+  )
+}
+
+export function toggleSkipAbsent(slot: GroupMakerToolSlot): GroupMakerToolSlot {
+  return { ...slot, skipAbsent: !slot.skipAbsent }
+}
+
+export function togglePickCaptains(slot: GroupMakerToolSlot): GroupMakerToolSlot {
+  const nextPick = !slot.pickCaptains
+  const teams = nextPick
+    ? slot.teams.map((t) => {
+        if (t.captainId && t.memberIds.includes(t.captainId)) return t
+        const captainId =
+          t.memberIds.length > 0
+            ? t.memberIds[Math.floor(Math.random() * t.memberIds.length)]
+            : null
+        return { ...t, captainId }
+      })
+    : slot.teams
+  return { ...slot, pickCaptains: nextPick, teams }
+}
+
+export function setTeamCaptain(
+  slot: GroupMakerToolSlot,
+  teamId: string,
+  studentId: string,
+): GroupMakerToolSlot {
+  return {
+    ...slot,
+    teams: slot.teams.map((t) =>
+      t.id === teamId && t.memberIds.includes(studentId)
+        ? { ...t, captainId: studentId }
+        : t,
+    ),
+  }
+}
+
+export function addKeepApartPair(
+  slot: GroupMakerToolSlot,
+  studentAId: string,
+  studentBId: string,
+): GroupMakerToolSlot {
+  if (!studentAId || !studentBId || studentAId === studentBId) return slot
+  const exists = slot.keepApartPairs.some(
+    ([a, b]) =>
+      (a === studentAId && b === studentBId) ||
+      (a === studentBId && b === studentAId),
+  )
+  if (exists) return slot
+  return {
+    ...slot,
+    keepApartPairs: [...slot.keepApartPairs, [studentAId, studentBId]],
+  }
+}
+
+export function removeKeepApartPair(
+  slot: GroupMakerToolSlot,
+  index: number,
+): GroupMakerToolSlot {
+  return {
+    ...slot,
+    keepApartPairs: slot.keepApartPairs.filter((_, i) => i !== index),
+  }
+}
+
+export function countTeamKeepApartViolations(slot: GroupMakerToolSlot): number {
+  return countKeepApartViolations(
+    slot.teams.map((t) => t.memberIds),
+    slot.keepApartPairs,
+  )
+}
+
+export function saveGroupPreset(
+  slot: GroupMakerToolSlot,
+  rawLabel: string,
+): GroupMakerToolSlot {
+  const label = rawLabel.trim()
+  if (!label || slot.teams.length === 0) return slot
+  const savedAt = new Date().toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+  const preset: GroupSavedPreset = {
+    id: createId('preset'),
+    label,
+    savedAt,
+    mode: slot.mode,
+    teamCount: slot.teamCount,
+    teamSize: slot.teamSize,
+    teams: slot.teams.map((t) => ({ ...t, memberIds: [...t.memberIds] })),
+  }
+  return {
+    ...slot,
+    savedPresets: [preset, ...slot.savedPresets],
+  }
+}
+
+export function loadGroupPreset(
+  slot: GroupMakerToolSlot,
+  presetId: string,
+): GroupMakerToolSlot {
+  const preset = slot.savedPresets.find((p) => p.id === presetId)
+  if (!preset) return slot
+  return {
+    ...slot,
+    mode: preset.mode,
+    teamCount: preset.teamCount,
+    teamSize: preset.teamSize,
+    teams: preset.teams.map((t) => ({ ...t, memberIds: [...t.memberIds] })),
+  }
+}
+
+export function deleteGroupPreset(
+  slot: GroupMakerToolSlot,
+  presetId: string,
+): GroupMakerToolSlot {
+  return {
+    ...slot,
+    savedPresets: slot.savedPresets.filter((p) => p.id !== presetId),
+  }
+}
+
+export function toggleBenchStudent(
+  slot: GroupMakerToolSlot,
+  studentId: string,
+): GroupMakerToolSlot {
+  const isBenched = slot.excludedIds.includes(studentId)
+  if (isBenched) {
+    return {
+      ...slot,
+      excludedIds: slot.excludedIds.filter((id) => id !== studentId),
+    }
+  }
+  const nextLocked = { ...slot.lockedByTeam }
+  delete nextLocked[studentId]
+  const teams = slot.teams.map((t) => {
+    const memberIds = t.memberIds.filter((id) => id !== studentId)
+    const captainId =
+      t.captainId && memberIds.includes(t.captainId)
+        ? t.captainId
+        : slot.pickCaptains
+          ? (memberIds[0] ?? null)
+          : null
+    return { ...t, memberIds, captainId }
+  })
+  return {
+    ...slot,
+    excludedIds: [...slot.excludedIds, studentId],
+    lockedByTeam: nextLocked,
+    teams,
   }
 }

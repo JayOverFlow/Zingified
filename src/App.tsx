@@ -24,7 +24,6 @@ import {
   parseDocumentString,
   saveDocument,
 } from './model/storage'
-import { TOOLS } from './model/tools'
 import {
   STORAGE_KEY,
   type AttendanceStatus,
@@ -35,9 +34,11 @@ import {
   type HookRecord,
   type PickerToolSlot,
   type RosterToolSlot,
+  type TimerToolSlot,
   type ToolId,
   type ZingifiedDocument,
 } from './model/types'
+import { updateTimerToolSlot, useGlobalTimer } from './model/timer'
 import { AppShell } from './components/AppShell'
 import {
   CelebrationToast,
@@ -46,14 +47,18 @@ import {
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
 import { HooksTool } from './components/HooksTool'
+import { MiniTimerPill } from './components/MiniTimerPill'
 import { NamePickerTool } from './components/NamePickerTool'
 import {
   LeaderboardHeaderActions,
   LeaderboardTool,
 } from './components/LeaderboardTool'
-import { GroupMakerTool } from './components/GroupMakerTool'
+import {
+  GroupMakerHeaderActions,
+  GroupMakerTool,
+} from './components/GroupMakerTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
-import { ToolIcon } from './components/ToolIcon'
+import { TimerHeaderActions, TimerTool } from './components/TimerTool'
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -67,10 +72,13 @@ export default function App() {
   const [manageRosterMode, setManageRosterMode] = useState(false)
   const [projectorFocus, setProjectorFocus] = useState(false)
   const [stageOpen, setStageOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [savedOpen, setSavedOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
   const [hooksWizardKey, setHooksWizardKey] = useState(0)
+  const [timerSettingsOpen, setTimerSettingsOpen] = useState(false)
   const [celebrationToast, setCelebrationToast] =
     useState<CelebrationToastData | null>(null)
 
@@ -119,11 +127,17 @@ export default function App() {
   useEffect(() => {
     setCelebrationToast(null)
     setStageOpen(false)
+    setRulesOpen(false)
+    setSavedOpen(false)
   }, [activeClass?.id])
 
   useEffect(() => {
     if (activeTool !== 'leaderboard') {
       setStageOpen(false)
+    }
+    if (activeTool !== 'groups') {
+      setRulesOpen(false)
+      setSavedOpen(false)
     }
   }, [activeTool])
 
@@ -135,7 +149,6 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [celebrationToast])
 
-  const activeToolDef = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0]
   const latestAward = getLatestPointAward(activeClass)
 
   const updateClassById = (
@@ -352,6 +365,18 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updatePickerToolSlot(c, patch))
   }
 
+  const updateTimerSlot = (patch: Partial<TimerToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updateTimerToolSlot(c, patch))
+  }
+
+  const timer = useGlobalTimer({
+    activeClass,
+    activeTool,
+    muted: doc.settings.muted,
+    onUpdateSlot: updateTimerSlot,
+  })
+
   const resetLeaderboard = (nextTermLabel: string) => {
     if (!activeClass) return
     updateClassById(activeClass.id, (c) => resetLeaderboardClass(c, nextTermLabel))
@@ -366,12 +391,6 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateGroupMakerToolSlot(c, updater))
   }
 
-  const isBuiltTool =
-    activeTool === 'roster' ||
-    activeTool === 'picker' ||
-    activeTool === 'groups' ||
-    activeTool === 'leaderboard' ||
-    activeTool === 'hooks'
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -423,11 +442,23 @@ export default function App() {
               <Plus className="h-4 w-4" aria-hidden="true" />
               New Hook
             </button>
+          ) : activeTool === 'timer' ? (
+            <TimerHeaderActions
+              projectorFocus={timer.projectorFocus}
+              onToggleProjectorFocus={timer.toggleProjectorFocus}
+              onOpenSettings={() => setTimerSettingsOpen(true)}
+            />
           ) : activeTool === 'leaderboard' && activeClass ? (
             <LeaderboardHeaderActions
               projectorFocus={projectorFocus}
               onOpenStage={() => setStageOpen(true)}
               onToggleProjectorFocus={() => setProjectorFocus((v) => !v)}
+            />
+          ) : activeTool === 'groups' && activeClass ? (
+            <GroupMakerHeaderActions
+              activeClass={activeClass}
+              onOpenSaved={() => setSavedOpen(true)}
+              onOpenRules={() => setRulesOpen(true)}
             />
           ) : undefined
         }
@@ -444,30 +475,13 @@ export default function App() {
             onMarkPlayed={markHookPlayed}
             onAwardPoints={awardPoints}
           />
-        ) : !isBuiltTool ? (
-          <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
-            <div className="flex items-start gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
-                <ToolIcon id={activeTool} className="h-7 w-7" />
-              </div>
-              <div>
-                <span className="inline-block rounded border-2 border-[#111111] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-bold uppercase">
-                  Coming Soon
-                </span>
-                <h2 className="mt-2 text-2xl font-bold">{activeToolDef.label}</h2>
-                <p className="mt-1 text-base text-neutral-700">
-                  {activeToolDef.description}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTool('roster')}
-                  className="tactile-press mt-5 inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-                >
-                  Back to Roster &amp; Attendance
-                </button>
-              </div>
-            </div>
-          </section>
+        ) : activeTool === 'timer' ? (
+          <TimerTool
+            timer={timer}
+            settingsOpen={timerSettingsOpen}
+            onOpenSettings={() => setTimerSettingsOpen(true)}
+            onCloseSettings={() => setTimerSettingsOpen(false)}
+          />
         ) : !activeClass ? (
           <section className="mx-auto max-w-2xl rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-center gap-3">
@@ -517,6 +531,10 @@ export default function App() {
           <GroupMakerTool
             activeClass={activeClass}
             muted={doc.settings.muted}
+            rulesOpen={rulesOpen}
+            savedOpen={savedOpen}
+            onCloseRules={() => setRulesOpen(false)}
+            onCloseSaved={() => setSavedOpen(false)}
             onUpdateSlot={updateGroupSlot}
             onAwardTeamPoints={awardTeamPoints}
           />
@@ -564,6 +582,8 @@ export default function App() {
         onUndo={undoLastPoint}
         onClose={() => setCelebrationToast(null)}
       />
+
+      <MiniTimerPill timer={timer} onOpenTimer={() => setActiveTool('timer')} />
     </MotionConfig>
   )
 }
