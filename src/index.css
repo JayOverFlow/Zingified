@@ -169,6 +169,36 @@ dialog::backdrop {
   backdrop-filter: blur(2px);
 }
 
+@keyframes card-land {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes winner-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-card-land {
+  animation: card-land 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-winner-pop {
+  animation: winner-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tactile-press,
   * {

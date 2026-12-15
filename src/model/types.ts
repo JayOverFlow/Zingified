@@ -34,6 +34,42 @@ export interface LeaderboardToolSlot {
   lastResetAt: string | null
 }
 
+export type GroupMode = 'byTeams' | 'bySize'
+export type GroupNameTheme = 'animals' | 'space' | 'snacks' | 'classic'
+
+export interface GroupTeam {
+  id: string
+  name: string
+  colorIndex: number
+  memberIds: string[]
+  captainId: string | null
+  score: number
+}
+
+export interface GroupSavedPreset {
+  id: string
+  label: string
+  savedAt: string
+  mode: GroupMode
+  teamCount: number
+  teamSize: number
+  teams: GroupTeam[]
+}
+
+export interface GroupMakerToolSlot {
+  mode: GroupMode
+  teamCount: number
+  teamSize: number
+  nameTheme: GroupNameTheme
+  skipAbsent: boolean
+  pickCaptains: boolean
+  excludedIds: string[]
+  lockedByTeam: Record<string, string>
+  keepApartPairs: [string, string][]
+  teams: GroupTeam[]
+  savedPresets: GroupSavedPreset[]
+}
+
 export interface Student {
   id: string
   name: string

@@ -14,6 +14,7 @@ import {
 } from './model/classroom'
 import { playLeaderboardReset } from './model/leaderboardSound'
 import { resetLeaderboardClass } from './model/leaderboard'
+import { updateGroupMakerToolSlot } from './model/groups'
 import { playPointChime } from './model/sound'
 import {
   createId,
@@ -27,6 +28,7 @@ import {
   type AttendanceStatus,
   type AvatarId,
   type Classroom,
+  type GroupMakerToolSlot,
   type RosterToolSlot,
   type ToolId,
   type ZingifiedDocument,
@@ -42,6 +44,7 @@ import {
   LeaderboardHeaderActions,
   LeaderboardTool,
 } from './components/LeaderboardTool'
+import { GroupMakerTool } from './components/GroupMakerTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
 import { ToolIcon } from './components/ToolIcon'
 
@@ -234,6 +237,33 @@ export default function App() {
     })
   }
 
+  const awardTeamPoints = (
+    teamName: string,
+    studentIds: string[],
+    amount: number,
+  ) => {
+    if (!activeClass || !Number.isFinite(amount) || amount <= 0) return
+    const validIds = studentIds.filter((sid) =>
+      activeClass.students.some((s) => s.id === sid),
+    )
+    if (validIds.length === 0) return
+    const at = new Date().toISOString()
+    updateClassById(activeClass.id, (c) =>
+      validIds.reduce((acc, sid) => appendPointAward(acc, sid, amount, at), c),
+    )
+    playPointChime(amount, doc.settings.muted)
+    const singleStudent =
+      validIds.length === 1
+        ? activeClass.students.find((s) => s.id === validIds[0])
+        : null
+    setCelebrationToast({
+      studentName: singleStudent
+        ? singleStudent.name
+        : `${teamName} (${validIds.length} Students)`,
+      amount,
+    })
+  }
+
   const undoLastPoint = () => {
     if (!activeClass || !getLatestPointAward(activeClass)) return
     updateClassById(activeClass.id, undoLastPointAward)
@@ -269,6 +299,13 @@ export default function App() {
     updateClassById(activeClass.id, (c) => resetLeaderboardClass(c, nextTermLabel))
     setCelebrationToast(null)
     playLeaderboardReset(doc.settings.muted)
+  }
+
+  const updateGroupSlot = (
+    updater: (slot: GroupMakerToolSlot) => GroupMakerToolSlot,
+  ) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updateGroupMakerToolSlot(c, updater))
   }
 
   return (
@@ -320,7 +357,7 @@ export default function App() {
           ) : undefined
         }
       >
-        {activeTool !== 'roster' && activeTool !== 'leaderboard' ? (
+        {activeTool !== 'roster' && activeTool !== 'leaderboard' && activeTool !== 'groups' ? (
           <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-start gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
@@ -381,6 +418,13 @@ export default function App() {
             onAwardPoints={awardPoints}
             onUndoLastPoint={undoLastPoint}
             onResetLeaderboard={resetLeaderboard}
+          />
+        ) : activeTool === 'groups' ? (
+          <GroupMakerTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            onUpdateSlot={updateGroupSlot}
+            onAwardTeamPoints={awardTeamPoints}
           />
         ) : (
           <RosterTool
