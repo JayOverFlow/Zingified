@@ -507,4 +507,306 @@ describe('<App /> — Group Maker', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('opens Rules <dialog> from header to toggle Skip Absent Students (Late stays eligible) and Pick Team Captain', async () => {
+    const user = userEvent.setup()
+    // Seed 4 students: stu-3 Late, stu-4 Absent => 3 eligible initially
+    seedClass(makeStudents(4), { lateIds: ['stu-3'], absentIds: ['stu-4'] })
+    const firstRender = render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    expect(within(setup).getByText(/3 ready →/i)).toBeInTheDocument()
+
+    // Open Rules native <dialog> from header
+    await user.click(screen.getByRole('button', { name: /rules/i }))
+    const rulesDialog = screen.getByRole('dialog', { name: /rules & constraints/i })
+    expect(rulesDialog.tagName).toBe('DIALOG')
+
+    const skipAbsentSwitch = within(rulesDialog).getByRole('switch', {
+      name: /skip absent students/i,
+    })
+    const captainSwitch = within(rulesDialog).getByRole('switch', {
+      name: /pick team captain/i,
+    })
+    expect(skipAbsentSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(captainSwitch).toHaveAttribute('aria-checked', 'false')
+
+    // Toggle Skip Absent off => Absent student (Noah Brooks) becomes eligible (4 ready)
+    await user.click(skipAbsentSwitch)
+    expect(skipAbsentSwitch).toHaveAttribute('aria-checked', 'false')
+    expect(within(setup).getByText(/4 ready →/i)).toBeInTheDocument()
+
+    // Toggle Skip Absent back on => Late student (Amara Okafor) stays eligible, Absent skipped (3 ready)
+    await user.click(skipAbsentSwitch)
+    expect(skipAbsentSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(within(setup).getByText(/3 ready →/i)).toBeInTheDocument()
+
+    // Toggle Pick Team Captain on and close Rules
+    await user.click(captainSwitch)
+    expect(captainSwitch).toHaveAttribute('aria-checked', 'true')
+    await user.click(within(rulesDialog).getByRole('button', { name: /done/i }))
+    expect(screen.queryByRole('dialog', { name: /rules & constraints/i })).not.toBeInTheDocument()
+
+    // Decrease to 2 teams and deal -> Amara (Late) is dealt, Noah (Absent) is not, each team has 1 Captain
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    await user.click(within(setup).getByRole('button', { name: /skip/i }))
+
+    const grid = screen.getByRole('region', { name: /teams grid/i })
+    expect(within(grid).getByText('Amara Okafor')).toBeInTheDocument()
+    expect(within(grid).queryByText('Noah Brooks')).not.toBeInTheDocument()
+
+    const teamCards = within(grid).getAllByRole('article')
+    expect(teamCards).toHaveLength(2)
+    expect(within(grid).getAllByText(/^captain$/i)).toHaveLength(2)
+
+    // Reassign captain on Team 1 via Make <name> captain button
+    const makeCaptainBtn = within(teamCards[0]).getByRole('button', {
+      name: /make .+ captain/i,
+    })
+    const targetName = makeCaptainBtn
+      .getAttribute('aria-label')!
+      .replace(/^Make /i, '')
+      .replace(/ captain$/i, '')
+    await user.click(makeCaptainBtn)
+    const promotedRow = teamCards[0]
+      .querySelector(`[data-student-id]`)!
+      .parentElement!.querySelectorAll('[data-student-id]')
+    const matchingRow = Array.from(promotedRow).find((el) =>
+      el.textContent?.includes(targetName),
+    )!
+    expect(within(matchingRow as HTMLElement).getByText(/^captain$/i)).toBeInTheDocument()
+
+    // Verify localStorage persistence across remount
+    firstRender.unmount()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    expect(screen.getByRole('button', { name: /rules/i })).toHaveTextContent(/1/)
+    const persistedGrid = screen.getByRole('region', { name: /teams grid/i })
+    expect(within(persistedGrid).getAllByText(/^captain$/i)).toHaveLength(2)
+  })
+
+  it('manages Keep-Apart Pairs in Rules <dialog> and separates pairs on Shuffle & Deal', async () => {
+    const user = userEvent.setup()
+    seedClass(makeStudents(4))
+    const firstRender = render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+
+    // Open Rules and add two Keep-Apart pairs: Maya != Leo, Amara != Noah
+    await user.click(screen.getByRole('button', { name: /rules/i }))
+    const rulesDialog = screen.getByRole('dialog', { name: /rules & constraints/i })
+    const selectA = within(rulesDialog).getByLabelText(/first student to keep apart/i)
+    const selectB = within(rulesDialog).getByLabelText(/second student to keep apart/i)
+    const addBtn = within(rulesDialog).getByRole('button', { name: /^add$/i })
+
+    await user.selectOptions(selectA, 'stu-1')
+    await user.selectOptions(selectB, 'stu-2')
+    await user.click(addBtn)
+    expect(within(rulesDialog).getByText('Maya Lin ≠ Leo Patel')).toBeInTheDocument()
+
+    await user.selectOptions(selectA, 'stu-3')
+    await user.selectOptions(selectB, 'stu-4')
+    await user.click(addBtn)
+    expect(within(rulesDialog).getByText('Amara Okafor ≠ Noah Brooks')).toBeInTheDocument()
+
+    await user.click(within(rulesDialog).getByRole('button', { name: /done/i }))
+    expect(screen.getByRole('button', { name: /rules/i })).toHaveTextContent(/2/)
+
+    // Deal multiple times and assert neither pair lands on the same team
+    for (let i = 0; i < 4; i++) {
+      await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+      await user.click(within(setup).getByRole('button', { name: /skip/i }))
+      const cards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+      expect(cards).toHaveLength(2)
+      for (const card of cards) {
+        const hasMaya = Boolean(within(card).queryByText('Maya Lin'))
+        const hasLeo = Boolean(within(card).queryByText('Leo Patel'))
+        expect(hasMaya && hasLeo).toBe(false)
+
+        const hasAmara = Boolean(within(card).queryByText('Amara Okafor'))
+        const hasNoah = Boolean(within(card).queryByText('Noah Brooks'))
+        expect(hasAmara && hasNoah).toBe(false)
+      }
+    }
+
+    // Reopen Rules -> shows "All separated", remove one pair, verify persistence
+    await user.click(screen.getByRole('button', { name: /rules/i }))
+    const reopened = screen.getByRole('dialog', { name: /rules & constraints/i })
+    expect(within(reopened).getByText(/all separated/i)).toBeInTheDocument()
+
+    await user.click(
+      within(reopened).getByRole('button', {
+        name: /remove keep-apart pair maya lin and leo patel/i,
+      }),
+    )
+    expect(within(reopened).queryByText('Maya Lin ≠ Leo Patel')).not.toBeInTheDocument()
+    expect(within(reopened).getByText('Amara Okafor ≠ Noah Brooks')).toBeInTheDocument()
+    await user.click(within(reopened).getByRole('button', { name: /done/i }))
+
+    firstRender.unmount()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    expect(screen.getByRole('button', { name: /rules/i })).toHaveTextContent(/1/)
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+    const savedSlot = saved.classes[0].toolSlots.groups as { keepApartPairs: [string, string][] }
+    expect(savedSlot.keepApartPairs).toEqual([['stu-3', 'stu-4']])
+  })
+
+  it('opens Saved <dialog> from header to save, load onto Groups Grid, and delete grouping presets in savedPresets', async () => {
+    const user = userEvent.setup()
+    seedClass(makeStudents(4))
+    const firstRender = render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    await user.click(within(setup).getByRole('button', { name: /skip/i }))
+
+    // Rename Team 1 so we can verify exact preset restoration
+    const initialCards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+    await user.click(within(initialCards[0]).getByRole('button', { name: /rename/i }))
+    const renameInput = within(initialCards[0]).getByRole('textbox', { name: /team name/i })
+    await user.clear(renameInput)
+    await user.type(renameInput, 'Lab Squad')
+    await user.click(within(initialCards[0]).getByRole('button', { name: /save team name/i }))
+    const team1Members = Array.from(initialCards[0].querySelectorAll('[data-student-id]')).map((el) =>
+      el.getAttribute('data-student-id')!,
+    )
+
+    // Open Saved <dialog> and save preset "Lab Partners"
+    await user.click(screen.getByRole('button', { name: /saved/i }))
+    const savedDialog = screen.getByRole('dialog', { name: /saved groupings/i })
+    expect(savedDialog.tagName).toBe('DIALOG')
+    expect(within(savedDialog).getByText(/no saved groupings for this class yet/i)).toBeInTheDocument()
+
+    await user.type(
+      within(savedDialog).getByLabelText(/grouping preset name/i),
+      'Lab Partners',
+    )
+    await user.click(within(savedDialog).getByRole('button', { name: /^save$/i }))
+    expect(within(savedDialog).getByText('Lab Partners')).toBeInTheDocument()
+    expect(within(savedDialog).getByText(/2 teams/i)).toBeInTheDocument()
+
+    await user.click(within(savedDialog).getByRole('button', { name: /close saved groupings/i }))
+    expect(screen.queryByRole('dialog', { name: /saved groupings/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /saved/i })).toHaveTextContent(/1/)
+
+    // Change to 3 teams and re-deal different grouping
+    await user.click(within(setup).getByRole('button', { name: /increase number of teams/i }))
+    await user.selectOptions(within(setup).getByLabelText(/names/i), 'classic')
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    await user.click(within(setup).getByRole('button', { name: /skip/i }))
+    expect(within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')).toHaveLength(3)
+
+    // Load "Lab Partners" from Saved <dialog>
+    await user.click(screen.getByRole('button', { name: /saved/i }))
+    const loadDialog = screen.getByRole('dialog', { name: /saved groupings/i })
+    await user.click(within(loadDialog).getByRole('button', { name: /^lab partners/i }))
+    expect(screen.queryByRole('dialog', { name: /saved groupings/i })).not.toBeInTheDocument()
+
+    const restoredCards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+    expect(restoredCards).toHaveLength(2)
+    expect(within(restoredCards[0]).getByRole('heading', { name: 'Lab Squad' })).toBeInTheDocument()
+    const restoredTeam1Members = Array.from(restoredCards[0].querySelectorAll('[data-student-id]')).map((el) =>
+      el.getAttribute('data-student-id')!,
+    )
+    expect(restoredTeam1Members).toEqual(team1Members)
+
+    // Remount <App /> and verify savedPresets + loaded teams persisted
+    firstRender.unmount()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    expect(screen.getByRole('heading', { name: 'Lab Squad' })).toBeInTheDocument()
+
+    // Delete "Lab Partners" preset and verify removal in UI + localStorage
+    await user.click(screen.getByRole('button', { name: /saved/i }))
+    const delDialog = screen.getByRole('dialog', { name: /saved groupings/i })
+    await user.click(within(delDialog).getByRole('button', { name: /delete lab partners/i }))
+    expect(within(delDialog).queryByText('Lab Partners')).not.toBeInTheDocument()
+    expect(within(delDialog).getByText(/no saved groupings for this class yet/i)).toBeInTheDocument()
+
+    // Simulate Esc / native dialog close
+    fireEvent(delDialog, new Event('close'))
+    expect(screen.queryByRole('dialog', { name: /saved groupings/i })).not.toBeInTheDocument()
+
+    const afterDoc = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+    const afterSlot = afterDoc.classes[0].toolSlots.groups as { savedPresets: unknown[] }
+    expect(afterSlot.savedPresets).toHaveLength(0)
+  })
+
+  it('opens Absent & Bench <dialog> from status-line pill to list Absent Students and bench/return Students without changing Roster attendance', async () => {
+    const user = userEvent.setup()
+    seedClass(makeStudents(4), { absentIds: ['stu-4'] })
+    const firstRender = render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    expect(within(setup).getByText(/3 ready →/i)).toBeInTheDocument()
+
+    // Click status-line Absent & Bench pill
+    const benchPill = within(setup).getByRole('button', { name: /1 absent · bench/i })
+    await user.click(benchPill)
+
+    const benchDialog = screen.getByRole('dialog', { name: /absent & bench/i })
+    expect(benchDialog.tagName).toBe('DIALOG')
+    expect(within(benchDialog).getByText(/noah brooks \(absent\)/i)).toBeInTheDocument()
+
+    // Bench Maya Lin (stu-1)
+    await user.selectOptions(
+      within(benchDialog).getByLabelText(/bench a student temporarily/i),
+      'stu-1',
+    )
+    expect(
+      within(benchDialog).getByRole('button', { name: /maya lin · return to pool/i }),
+    ).toBeInTheDocument()
+
+    await user.click(within(benchDialog).getByRole('button', { name: /close absent and bench/i }))
+    expect(screen.queryByRole('dialog', { name: /absent & bench/i })).not.toBeInTheDocument()
+
+    expect(within(setup).getByRole('button', { name: /1 absent · 1 benched · bench/i })).toBeInTheDocument()
+    expect(within(setup).getByText(/2 ready →/i)).toBeInTheDocument()
+
+    // Deal teams -> neither Maya Lin (benched) nor Noah Brooks (absent) is dealt
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    await user.click(within(setup).getByRole('button', { name: /skip/i }))
+    const grid = screen.getByRole('region', { name: /teams grid/i })
+    expect(within(grid).queryByText('Maya Lin')).not.toBeInTheDocument()
+    expect(within(grid).queryByText('Noah Brooks')).not.toBeInTheDocument()
+    expect(within(grid).getByText('Leo Patel')).toBeInTheDocument()
+    expect(within(grid).getByText('Amara Okafor')).toBeInTheDocument()
+
+    // Roster & Attendance is untouched (Maya Lin still Present, 3/4 HERE)
+    await user.click(screen.getByRole('button', { name: /roster & attendance/i }))
+    expect(screen.getByText('3/4 HERE')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /maya lin: present/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /noah brooks: absent/i })).toBeInTheDocument()
+
+    // Return to Group Maker, remount, verify benched persists, then return Maya Lin to pool
+    firstRender.unmount()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await user.click(screen.getByRole('button', { name: /1 absent · 1 benched · bench/i }))
+    const persistedDialog = screen.getByRole('dialog', { name: /absent & bench/i })
+    await user.click(
+      within(persistedDialog).getByRole('button', { name: /maya lin · return to pool/i }),
+    )
+    expect(within(persistedDialog).getByText(/no students benched/i)).toBeInTheDocument()
+
+    // Esc / native close dismissal
+    fireEvent(persistedDialog, new Event('close'))
+    expect(screen.queryByRole('dialog', { name: /absent & bench/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/3 ready →/i)).toBeInTheDocument()
+
+    const afterDoc = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+    const afterSlot = afterDoc.classes[0].toolSlots.groups as { excludedIds: string[] }
+    expect(afterSlot.excludedIds).toEqual([])
+  })
 })

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeftRight,
+  Bookmark,
   Check,
   Clock,
+  Crown,
   Dices,
   Edit3,
   FastForward,
@@ -11,8 +13,10 @@ import {
   Plus,
   RotateCcw,
   Shuffle,
+  SlidersHorizontal,
   Trophy,
   Unlock,
+  UserX,
   Users,
   X,
 } from 'lucide-react'
@@ -20,19 +24,29 @@ import { getLocalDateKey, getStudentStatus } from '../model/classroom'
 import {
   GROUP_NAME_THEMES,
   TEAM_PALETTES,
+  addKeepApartPair,
   adjustTeamScore,
   computeTeamLayout,
   dealTeams,
+  deleteGroupPreset,
   generateTeamNames,
+  getActiveRulesCount,
   getEligibleAndSkipped,
   getGroupMakerToolSlot,
+  loadGroupPreset,
   moveStudentToTeam,
+  removeKeepApartPair,
   renameTeam,
   rerollAllTeamNames,
   rerollSingleTeamName,
   resetTeamScores,
+  saveGroupPreset,
+  setTeamCaptain,
   swapTeamStudents,
+  toggleBenchStudent,
   toggleLockStudent,
+  togglePickCaptains,
+  toggleSkipAbsent,
 } from '../model/groups'
 import { playGroupSound } from '../model/groupsSound'
 import type {
@@ -42,11 +56,67 @@ import type {
   GroupNameTheme,
 } from '../model/types'
 import { DoodleAvatar } from './DoodleAvatar'
+import {
+  AbsentBenchDialog,
+  RulesDialog,
+  SavedPresetsDialog,
+} from './GroupMakerModals'
 import { NativeDialog } from './NativeDialog'
+
+interface GroupMakerHeaderActionsProps {
+  activeClass: Classroom
+  onOpenSaved: () => void
+  onOpenRules: () => void
+}
+
+export function GroupMakerHeaderActions({
+  activeClass,
+  onOpenSaved,
+  onOpenRules,
+}: GroupMakerHeaderActionsProps) {
+  const slot = getGroupMakerToolSlot(activeClass)
+  const activeRulesCount = getActiveRulesCount(slot)
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onOpenSaved}
+        className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3.5 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+      >
+        <Bookmark className="h-4 w-4" aria-hidden="true" />
+        <span>Saved</span>
+        {slot.savedPresets.length > 0 && (
+          <span className="rounded bg-[#111111] px-1.5 py-0.5 font-mono-num text-xs text-[#60A5FA]">
+            {slot.savedPresets.length}
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={onOpenRules}
+        className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3.5 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+      >
+        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+        <span>Rules</span>
+        {activeRulesCount > 0 && (
+          <span className="rounded bg-[#2563EB] px-1.5 py-0.5 font-mono-num text-xs text-white">
+            {activeRulesCount}
+          </span>
+        )}
+      </button>
+    </>
+  )
+}
 
 interface GroupMakerToolProps {
   activeClass: Classroom
   muted: boolean
+  rulesOpen?: boolean
+  savedOpen?: boolean
+  onCloseRules?: () => void
+  onCloseSaved?: () => void
   onUpdateSlot: (updater: (slot: GroupMakerToolSlot) => GroupMakerToolSlot) => void
   onAwardTeamPoints: (teamName: string, studentIds: string[], amount: number) => void
 }
@@ -79,12 +149,16 @@ function runWithViewTransition(fn: () => void) {
 export function GroupMakerTool({
   activeClass,
   muted,
+  rulesOpen = false,
+  savedOpen = false,
+  onCloseRules = () => {},
+  onCloseSaved = () => {},
   onUpdateSlot,
   onAwardTeamPoints,
 }: GroupMakerToolProps) {
   const slot = useMemo(() => getGroupMakerToolSlot(activeClass), [activeClass])
   const todayKey = getLocalDateKey()
-  const { eligible } = useMemo(
+  const { eligible, absent, benched } = useMemo(
     () => getEligibleAndSkipped(activeClass, todayKey),
     [activeClass, todayKey],
   )
@@ -104,6 +178,7 @@ export function GroupMakerTool({
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [crownTeamId, setCrownTeamId] = useState<string | null>(null)
+  const [benchOpen, setBenchOpen] = useState(false)
   const [lastWinningTeamId, setLastWinningTeamId] = useState<string | null>(null)
   const [dealAnim, setDealAnim] = useState<DealAnimationState | null>(null)
 
@@ -126,6 +201,7 @@ export function GroupMakerTool({
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setCrownTeamId(null)
+    setBenchOpen(false)
     setLastWinningTeamId(null)
   }, [activeClass.id, clearDealTimers])
 
@@ -505,9 +581,27 @@ export function GroupMakerTool({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t-2 border-dashed border-neutral-200 pt-3 text-xs">
-          <span className="font-mono-num text-sm font-bold text-[#111111]">
-            {layoutPreview.summary}
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="font-mono-num text-sm font-bold text-[#111111]">
+              {layoutPreview.summary}
+            </span>
+            <button
+              type="button"
+              onClick={() => setBenchOpen(true)}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 px-3.5 py-1 text-xs font-bold transition-colors ${
+                absent.length > 0 || benched.length > 0
+                  ? 'bg-absent-hatch border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2]'
+                  : 'border-[#111111] bg-[#F7F5EE] text-[#111111] hover:bg-[#EFF6FF]'
+              }`}
+            >
+              <UserX className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {absent.length} Absent
+                {benched.length > 0 ? ` · ${benched.length} Benched` : ''}
+                {' · Bench'}
+              </span>
+            </button>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold tracking-wide text-neutral-700 uppercase">
@@ -753,6 +847,7 @@ export function GroupMakerTool({
                     const isRevealed = !revealedSet || revealedSet.has(sid)
                     const isSelected = selectedSwapId === sid
                     const isLocked = slot.lockedByTeam[sid] === team.id
+                    const isCaptain = slot.pickCaptains && team.captainId === sid
                     const status = getStudentStatus(activeClass, sid, todayKey)
                     const isAbsent = status === 'absent'
 
@@ -801,8 +896,14 @@ export function GroupMakerTool({
                             >
                               {student.name}
                             </div>
-                            {(status === 'late' || isAbsent) && (
+                            {(isCaptain || status === 'late' || isAbsent) && (
                               <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                {isCaptain && (
+                                  <span className="inline-flex items-center gap-1 rounded border border-[#111111] bg-[#2563EB] px-1.5 py-0.5 text-[10px] font-bold text-white uppercase">
+                                    <Crown className="h-3 w-3" aria-hidden="true" />
+                                    Captain
+                                  </span>
+                                )}
                                 {status === 'late' && (
                                   <span className="inline-flex items-center gap-1 rounded border border-[#C2410C] bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] uppercase">
                                     <Clock className="h-3 w-3" aria-hidden="true" />
@@ -820,27 +921,44 @@ export function GroupMakerTool({
                           </div>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleToggleLock(sid, team.id)}
-                          aria-pressed={isLocked}
-                          aria-label={
-                            isLocked
-                              ? `Unlock ${student.name}`
-                              : `Lock ${student.name} to ${team.name}`
-                          }
-                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] ${
-                            isLocked
-                              ? 'bg-[#111111] text-[#60A5FA]'
-                              : 'bg-white text-neutral-600 hover:bg-[#F7F5EE]'
-                          }`}
-                        >
-                          {isLocked ? (
-                            <Lock className="h-4 w-4" aria-hidden="true" />
-                          ) : (
-                            <Unlock className="h-4 w-4" aria-hidden="true" />
+                        <div className="flex shrink-0 items-center gap-1">
+                          {slot.pickCaptains && !isCaptain && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateSlot((prev) =>
+                                  setTeamCaptain(prev, team.id, sid),
+                                )
+                                playGroupSound('tap', muted)
+                              }}
+                              aria-label={`Make ${student.name} captain`}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] bg-white text-neutral-600 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                            >
+                              <Crown className="h-4 w-4" aria-hidden="true" />
+                            </button>
                           )}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLock(sid, team.id)}
+                            aria-pressed={isLocked}
+                            aria-label={
+                              isLocked
+                                ? `Unlock ${student.name}`
+                                : `Lock ${student.name} to ${team.name}`
+                            }
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] ${
+                              isLocked
+                                ? 'bg-[#111111] text-[#60A5FA]'
+                                : 'bg-white text-neutral-600 hover:bg-[#F7F5EE]'
+                            }`}
+                          >
+                            {isLocked ? (
+                              <Lock className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Unlock className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
                       </li>
                     )
                   })}
@@ -983,6 +1101,65 @@ export function GroupMakerTool({
           </div>
         )}
       </NativeDialog>
+
+      <RulesDialog
+        open={rulesOpen}
+        onClose={onCloseRules}
+        slot={slot}
+        students={activeClass.students}
+        onToggleSkipAbsent={() => {
+          onUpdateSlot(toggleSkipAbsent)
+          playGroupSound('tap', muted)
+        }}
+        onTogglePickCaptains={() => {
+          onUpdateSlot(togglePickCaptains)
+          playGroupSound('tap', muted)
+        }}
+        onAddKeepApart={(a, b) => {
+          onUpdateSlot((prev) => addKeepApartPair(prev, a, b))
+          playGroupSound('tap', muted)
+        }}
+        onRemoveKeepApart={(idx) => {
+          onUpdateSlot((prev) => removeKeepApartPair(prev, idx))
+          playGroupSound('tap', muted)
+        }}
+      />
+
+      <SavedPresetsDialog
+        open={savedOpen}
+        onClose={onCloseSaved}
+        slot={slot}
+        onSavePreset={(label) => {
+          onUpdateSlot((prev) => saveGroupPreset(prev, label))
+          playGroupSound('lock', muted)
+        }}
+        onLoadPreset={(presetId) => {
+          clearDealTimers()
+          setDealAnim(null)
+          setSelectedSwapId(null)
+          setEditingTeamId(null)
+          setLastWinningTeamId(null)
+          onUpdateSlot((prev) => loadGroupPreset(prev, presetId))
+          playGroupSound('complete', muted)
+        }}
+        onDeletePreset={(presetId) => {
+          onUpdateSlot((prev) => deleteGroupPreset(prev, presetId))
+          playGroupSound('tap', muted)
+        }}
+      />
+
+      <AbsentBenchDialog
+        open={benchOpen}
+        onClose={() => setBenchOpen(false)}
+        absent={absent}
+        benched={benched}
+        eligible={eligible}
+        onToggleBench={(studentId) => {
+          if (selectedSwapId === studentId) setSelectedSwapId(null)
+          onUpdateSlot((prev) => toggleBenchStudent(prev, studentId))
+          playGroupSound('tap', muted)
+        }}
+      />
     </div>
   )
 }
