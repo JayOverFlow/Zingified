@@ -13,6 +13,7 @@ import {
   updateRosterToolSlot,
 } from './model/classroom'
 import { duplicateHookRecord } from './model/hooks'
+import { updatePickerToolSlot } from './model/picker'
 import { playLeaderboardReset } from './model/leaderboardSound'
 import { resetLeaderboardClass } from './model/leaderboard'
 import { updateGroupMakerToolSlot } from './model/groups'
@@ -32,6 +33,7 @@ import {
   type GroupMakerToolSlot,
   type HookDraft,
   type HookRecord,
+  type PickerToolSlot,
   type RosterToolSlot,
   type ToolId,
   type ZingifiedDocument,
@@ -44,6 +46,7 @@ import {
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
 import { HooksTool } from './components/HooksTool'
+import { NamePickerTool } from './components/NamePickerTool'
 import {
   LeaderboardHeaderActions,
   LeaderboardTool,
@@ -355,6 +358,11 @@ export default function App() {
     }))
   }
 
+  const updatePickerSlot = (patch: Partial<PickerToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updatePickerToolSlot(c, patch))
+  }
+
   const resetLeaderboard = (nextTermLabel: string) => {
     if (!activeClass) return
     updateClassById(activeClass.id, (c) => resetLeaderboardClass(c, nextTermLabel))
@@ -369,6 +377,12 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateGroupMakerToolSlot(c, updater))
   }
 
+  const isBuiltTool =
+    activeTool === 'roster' ||
+    activeTool === 'picker' ||
+    activeTool === 'groups' ||
+    activeTool === 'leaderboard' ||
+    activeTool === 'hooks'
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -392,12 +406,14 @@ export default function App() {
         }
         saveError={saveError}
         headerExtra={
-          activeTool === 'roster' && activeClass ? (
+          (activeTool === 'roster' || activeTool === 'picker') && activeClass ? (
             <>
-              <RosterModeToggle
-                manageMode={manageRosterMode}
-                onChangeManageMode={setManageRosterMode}
-              />
+              {activeTool === 'roster' && (
+                <RosterModeToggle
+                  manageMode={manageRosterMode}
+                  onChangeManageMode={setManageRosterMode}
+                />
+              )}
               {latestAward && (
                 <button
                   type="button"
@@ -405,7 +421,7 @@ export default function App() {
                   className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Undo +1
+                  Undo +{latestAward.amount}
                 </button>
               )}
             </>
@@ -445,7 +461,7 @@ export default function App() {
             onMarkPlayed={markHookPlayed}
             onAwardPoints={awardPoints}
           />
-        ) : activeTool !== 'roster' && activeTool !== 'leaderboard' && activeTool !== 'groups' ? (
+        ) : !isBuiltTool ? (
           <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-start gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
@@ -493,6 +509,13 @@ export default function App() {
               Create First Class
             </button>
           </section>
+        ) : activeTool === 'picker' ? (
+          <NamePickerTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            onAwardPoints={awardPoints}
+            onUpdateSlot={updatePickerSlot}
+          />
         ) : activeTool === 'leaderboard' ? (
           <LeaderboardTool
             activeClass={activeClass}
