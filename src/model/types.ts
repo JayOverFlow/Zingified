@@ -41,6 +41,15 @@ export interface PickerToolSlot {
   roundNumber: number
 }
 
+export type AlarmSound = 'bell' | 'arcade' | 'chime'
+
+export interface TimerToolSlot {
+  durationSec: number
+  activityLabel: string
+  alarmSound: AlarmSound
+  finalTicks: boolean
+}
+
 export interface LeaderboardToolSlot {
   termLabel: string
   lastResetAt: string | null

@@ -25,7 +25,7 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
     await user.click(within(dock).getByRole('button', { name: /collapse tool dock/i }))
     expect(dock).toHaveClass('w-[84px]')
 
-    // All six Tool keys exist and switch to unbuilt placeholder states
+    // All six Tool keys exist and render their real interfaces (no Coming Soon placeholder)
     const tools = [
       'Roster & Attendance',
       'Name Picker',
@@ -40,7 +40,12 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
 
     await user.click(within(dock).getByRole('button', { name: /timer/i }))
     expect(within(header).getByRole('heading', { name: /timer/i })).toBeInTheDocument()
-    expect(screen.getByText(/coming soon/i)).toBeInTheDocument()
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /countdown stage/i })).toBeInTheDocument()
+
+    await user.click(within(dock).getByRole('button', { name: /lesson hooks/i }))
+    expect(within(header).getByRole('heading', { name: /lesson hooks/i })).toBeInTheDocument()
+    expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
 
     // Mute toggles via rail button and via M key
     const muteBtn = within(dock).getByRole('button', { name: /mute/i })
