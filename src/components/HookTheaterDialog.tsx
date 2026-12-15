@@ -14,6 +14,7 @@ import { playHookSound } from '../model/hooksSound'
 import type { Classroom, HookRecord } from '../model/types'
 import { DoodleAvatar } from './DoodleAvatar'
 import { HookFormatBadge } from './HookWizardDialog'
+import { MysteryZoomCanvas } from './MysteryZoomCanvas'
 import { NativeDialog } from './NativeDialog'
 
 // Geometric confetti palette — strictly zero yellow
@@ -240,6 +241,37 @@ export function HookTheaterDialog({
             {playPhase === 'revealed' && <ConfettiBurst burstKey={burstKey} />}
 
             <div className="w-full max-w-4xl space-y-5">
+              {/* MYSTERY ZOOM STAGE */}
+              {hook.format === 'mystery-zoom' && (
+                <div className="mx-auto max-w-3xl space-y-3">
+                  <div className="flex items-center justify-between text-xs font-bold uppercase">
+                    <span className="font-mono-num rounded border-2 border-[#111111] bg-white px-2.5 py-1">
+                      {playPhase === 'revealed'
+                        ? '1x FULL CLARITY'
+                        : `ZOOM STEP ${stepIdx + 1} OF ${totalSteps}`}
+                    </span>
+                    <span className="rounded border-2 border-[#111111] bg-white px-2.5 py-1 text-neutral-800">
+                      Mode:{' '}
+                      {hook.zoomMode === 'both'
+                        ? 'Zoom + Pixelate'
+                        : hook.zoomMode === 'zoom'
+                          ? 'Zoom Only'
+                          : 'Pixelate Only'}
+                    </span>
+                  </div>
+                  <MysteryZoomCanvas
+                    image={hook.image}
+                    zoomMode={hook.zoomMode}
+                    focalX={hook.focalX}
+                    focalY={hook.focalY}
+                    stepIndex={stepIdx}
+                    totalSteps={totalSteps}
+                    revealed={playPhase === 'revealed'}
+                    heightClass="h-72 sm:h-[420px]"
+                  />
+                </div>
+              )}
+
               {/* CLUE DROP STAGE */}
               {hook.format === 'clue-drop' && (
                 <div className="space-y-3">

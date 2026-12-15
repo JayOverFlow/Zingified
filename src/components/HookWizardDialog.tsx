@@ -11,6 +11,7 @@ import {
   Smile,
   Trash2,
   X,
+  ZoomIn,
 } from 'lucide-react'
 import {
   createStarterDraft,
@@ -31,6 +32,7 @@ import type {
   HookSubject,
   OddWyrHook,
 } from '../model/types'
+import { MysteryZoomEditor } from './MysteryZoomEditor'
 import { NativeDialog } from './NativeDialog'
 
 export function HookFormatIcon({
@@ -41,6 +43,8 @@ export function HookFormatIcon({
   className?: string
 }) {
   switch (format) {
+    case 'mystery-zoom':
+      return <ZoomIn className={className} aria-hidden="true" />
     case 'emoji-rebus':
       return <Smile className={className} aria-hidden="true" />
     case 'clue-drop':
@@ -453,7 +457,12 @@ interface HookWizardDialogProps {
   initialFormat: HookFormat
   muted: boolean
   onClose: () => void
-  onSave: (draft: HookDraft, editingId: string | null, playNow: boolean) => void
+  onSave: (
+    draft: HookDraft,
+    editingId: string | null,
+    playNow: boolean,
+    pendingBlob: Blob | null,
+  ) => Promise<boolean>
 }
 
 function buildInitialDraft(editingHook: HookRecord | null, initialFormat: HookFormat): HookDraft {
@@ -478,11 +487,15 @@ export function HookWizardDialog({
   const [draft, setDraft] = useState<HookDraft>(() =>
     buildInitialDraft(editingHook, initialFormat),
   )
+  const [pendingBlob, setPendingBlob] = useState<Blob | null>(null)
+  const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
     setDraft(buildInitialDraft(editingHook, initialFormat))
+    setPendingBlob(null)
+    setSaving(false)
     setWizardStep(editingHook ? 2 : 1)
     setFormError(null)
   }, [open, editingHook, initialFormat])
@@ -502,11 +515,12 @@ export function HookWizardDialog({
       lessonTitle: draft.lessonTitle || starter.lessonTitle,
       revealSubtext: draft.revealSubtext || starter.revealSubtext,
     })
+    setPendingBlob(null)
     setFormError(null)
     playHookSound('tap', muted)
   }
 
-  const handleSave = (playNow: boolean) => {
+  const handleSave = async (playNow: boolean) => {
     const step2Err = validateHookDraftStep2(draft)
     if (step2Err) {
       setWizardStep(2)
@@ -520,8 +534,15 @@ export function HookWizardDialog({
     }
 
     const cleaned = normalizeHookDraft(draft)
-    playHookSound('save', muted)
-    onSave(cleaned, editingHook?.id ?? null, playNow)
+    setSaving(true)
+    try {
+      const ok = await onSave(cleaned, editingHook?.id ?? null, playNow, pendingBlob)
+      if (ok) {
+        playHookSound('save', muted)
+      }
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -613,6 +634,7 @@ export function HookWizardDialog({
                   type="button"
                   onClick={() => {
                     setDraft(createStarterDraft(draft.format))
+                    setPendingBlob(null)
                     setFormError(null)
                     playHookSound('tap', muted)
                   }}
@@ -624,7 +646,7 @@ export function HookWizardDialog({
 
               <fieldset>
                 <legend className="sr-only">Hook format</legend>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {HOOK_FORMATS.map((fmt) => {
                     const checked = draft.format === fmt.id
                     return (
@@ -708,6 +730,16 @@ export function HookWizardDialog({
                 <span>Build Teaser:</span>
                 <HookFormatBadge format={draft.format} compact />
               </h3>
+
+              {draft.format === 'mystery-zoom' && (
+                <MysteryZoomEditor
+                  draft={draft}
+                  pendingBlob={pendingBlob}
+                  onChange={setDraft}
+                  onChangePendingBlob={setPendingBlob}
+                  onClearError={() => setFormError(null)}
+                />
+              )}
 
               {draft.format === 'clue-drop' && (
                 <ClueDropEditor
@@ -834,15 +866,17 @@ export function HookWizardDialog({
               <>
                 <button
                   type="button"
-                  onClick={() => handleSave(false)}
-                  className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                  disabled={saving}
+                  onClick={() => void handleSave(false)}
+                  className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
                 >
                   Save to Library
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSave(true)}
-                  className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                  disabled={saving}
+                  onClick={() => void handleSave(true)}
+                  className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
                 >
                   <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                   Save &amp; Play Now

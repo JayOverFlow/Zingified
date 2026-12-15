@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, Copy, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react'
 import {
   FORMAT_META_BY_ID,
+  getBuiltInSceneLabel,
   getHookStepCount,
   HOOK_FORMATS,
 } from '../model/hooks'
 import { playHookSound } from '../model/hooksSound'
+import { getImageBlob } from '../model/imageStore'
 import type { Classroom, HookDraft, HookFormat, HookRecord } from '../model/types'
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog'
 import { HookTheaterDialog } from './HookTheaterDialog'
@@ -14,21 +16,52 @@ import {
   HookFormatIcon,
   HookWizardDialog,
 } from './HookWizardDialog'
+import { DialogFrame, NativeDialog } from './NativeDialog'
 
 interface HooksToolProps {
   hooks: HookRecord[]
   activeClass: Classroom | null
   muted: boolean
   wizardRequestKey: number
-  onSaveHook: (draft: HookDraft, editingId: string | null) => HookRecord
-  onDuplicateHook: (hookId: string) => void
+  imageStorageWarning: string | null
+  onDismissStorageWarning: () => void
+  onSaveHook: (
+    draft: HookDraft,
+    editingId: string | null,
+    pendingBlob: Blob | null,
+  ) => Promise<HookRecord | null>
+  onDuplicateHook: (hookId: string) => Promise<void>
   onDeleteHook: (hookId: string) => void
   onMarkPlayed: (hookId: string) => void
   onAwardPoints: (studentId: string, amount: number) => void
 }
 
-function renderSpoilerFreePreview(hook: HookRecord) {
+function renderSpoilerFreePreview(hook: HookRecord, isImageMissing: boolean) {
   switch (hook.format) {
+    case 'mystery-zoom': {
+      const modeLabel =
+        hook.zoomMode === 'both'
+          ? 'Zoom + Pixelate'
+          : hook.zoomMode === 'zoom'
+            ? 'Zoom Only'
+            : 'Pixelate Only'
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-medium">
+            Mode: <strong className="uppercase">{modeLabel}</strong> ·{' '}
+            {hook.image.kind === 'upload'
+              ? 'Custom Upload'
+              : getBuiltInSceneLabel(hook.image.sceneId)}
+          </p>
+          {isImageMissing && (
+            <span className="bg-absent-hatch inline-flex items-center gap-1 rounded border-2 border-[#DC2626] px-2 py-0.5 text-[11px] font-extrabold text-[#DC2626] uppercase">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Image missing
+            </span>
+          )}
+        </div>
+      )
+    }
     case 'clue-drop':
       return (
         <p className="line-clamp-2">
@@ -56,6 +89,8 @@ export function HooksTool({
   activeClass,
   muted,
   wizardRequestKey,
+  imageStorageWarning,
+  onDismissStorageWarning,
   onSaveHook,
   onDuplicateHook,
   onDeleteHook,
@@ -69,6 +104,41 @@ export function HooksTool({
   const [editingHook, setEditingHook] = useState<HookRecord | null>(null)
   const [playingHookId, setPlayingHookId] = useState<string | null>(null)
   const [deletingHook, setDeletingHook] = useState<HookRecord | null>(null)
+  const [missingImageIds, setMissingImageIds] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    let cancelled = false
+    const uploadIds = Array.from(
+      new Set(
+        hooks
+          .filter(
+            (h): h is Extract<HookRecord, { format: 'mystery-zoom' }> =>
+              h.format === 'mystery-zoom' && h.image.kind === 'upload',
+          )
+          .map((h) => (h.image as { kind: 'upload'; imageId: string }).imageId),
+      ),
+    )
+
+    if (uploadIds.length === 0) {
+      setMissingImageIds({})
+      return
+    }
+
+    void Promise.all(
+      uploadIds.map(async (id) => [id, (await getImageBlob(id)) === null] as const),
+    ).then((entries) => {
+      if (cancelled) return
+      const next: Record<string, boolean> = {}
+      for (const [id, isMissing] of entries) {
+        if (isMissing) next[id] = true
+      }
+      setMissingImageIds(next)
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [hooks])
 
   useEffect(() => {
     if (wizardRequestKey > 0) {
@@ -258,6 +328,10 @@ export function HooksTool({
           {filteredHooks.map((hook) => {
             const meta = FORMAT_META_BY_ID[hook.format]
             const steps = getHookStepCount(hook)
+            const isImageMissing =
+              hook.format === 'mystery-zoom' &&
+              hook.image.kind === 'upload' &&
+              Boolean(missingImageIds[hook.image.imageId])
             return (
               <article
                 key={hook.id}
@@ -289,7 +363,7 @@ export function HooksTool({
                   </div>
 
                   <div className="rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-2 text-xs text-neutral-800">
-                    {renderSpoilerFreePreview(hook)}
+                    {renderSpoilerFreePreview(hook, isImageMissing)}
                   </div>
 
                   <div className="mt-auto flex items-center gap-2 pt-1">
@@ -313,7 +387,7 @@ export function HooksTool({
                     <button
                       type="button"
                       onClick={() => {
-                        onDuplicateHook(hook.id)
+                        void onDuplicateHook(hook.id)
                         playHookSound('tap', muted)
                       }}
                       aria-label={`Duplicate ${hook.teaserLabel}`}
@@ -348,14 +422,54 @@ export function HooksTool({
         initialFormat={wizardFormat}
         muted={muted}
         onClose={() => setWizardOpen(false)}
-        onSave={(draft, editingId, playNow) => {
-          const saved = onSaveHook(draft, editingId)
+        onSave={async (draft, editingId, playNow, pendingBlob) => {
+          const saved = await onSaveHook(draft, editingId, pendingBlob)
+          if (!saved) {
+            return false
+          }
           setWizardOpen(false)
           if (playNow) {
             startPlay(saved)
           }
+          return true
         }}
       />
+
+      <NativeDialog
+        open={Boolean(imageStorageWarning)}
+        onClose={onDismissStorageWarning}
+        labelledBy="hooks-storage-full-title"
+        lightDismiss={false}
+      >
+        <DialogFrame
+          titleId="hooks-storage-full-title"
+          title="Storage Full"
+          onClose={onDismissStorageWarning}
+          widthClass="w-[min(92vw,460px)]"
+          leading={
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#FEF2F2] text-[#DC2626]">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </span>
+          }
+        >
+          <div
+            role="alert"
+            className="mt-4 rounded-lg border-2 border-[#DC2626] bg-[#FEF2F2] p-4 text-sm font-bold text-[#DC2626]"
+          >
+            {imageStorageWarning}
+          </div>
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              autoFocus
+              onClick={onDismissStorageWarning}
+              className="tactile-press min-h-11 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            >
+              OK
+            </button>
+          </div>
+        </DialogFrame>
+      </NativeDialog>
 
       <HookTheaterDialog
         hook={playingHook}

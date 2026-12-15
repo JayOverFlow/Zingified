@@ -12,7 +12,19 @@ import {
   undoLastPointAward,
   updateRosterToolSlot,
 } from './model/classroom'
-import { duplicateHookRecord } from './model/hooks'
+import {
+  duplicateHookRecord,
+  getHookUploadImageId,
+  getReferencedImageIds,
+  IMAGE_STORAGE_FULL_MESSAGE,
+} from './model/hooks'
+import {
+  cloneImageBlob,
+  createImageId,
+  deleteImageBlob,
+  putImageBlob,
+  sweepOrphanedImageBlobs,
+} from './model/imageStore'
 import { updatePickerToolSlot } from './model/picker'
 import { playLeaderboardReset } from './model/leaderboardSound'
 import { resetLeaderboardClass } from './model/leaderboard'
@@ -78,9 +90,18 @@ export default function App() {
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
   const [hooksWizardKey, setHooksWizardKey] = useState(0)
+  const [imageStorageWarning, setImageStorageWarning] = useState<string | null>(
+    null,
+  )
   const [timerSettingsOpen, setTimerSettingsOpen] = useState(false)
   const [celebrationToast, setCelebrationToast] =
     useState<CelebrationToastData | null>(null)
+
+  // Sweep unreferenced IndexedDB image Blobs on app startup
+  useEffect(() => {
+    void sweepOrphanedImageBlobs(getReferencedImageIds(doc.hooks))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Cross-tab localStorage sync
   useEffect(() => {
@@ -315,29 +336,69 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
   }
 
-  const saveHook = (draft: HookDraft, editingId: string | null): HookRecord => {
-    const existing = editingId ? doc.hooks.find((h) => h.id === editingId) : null
+  const saveHook = async (
+    draft: HookDraft,
+    editingId: string | null,
+    pendingBlob: Blob | null,
+  ): Promise<HookRecord | null> => {
+    const existing = editingId
+      ? (doc.hooks.find((h) => h.id === editingId) ?? null)
+      : null
+    const oldImageId = getHookUploadImageId(existing)
+
+    let nextDraft = draft
+    if (pendingBlob && draft.format === 'mystery-zoom') {
+      const newImageId = createImageId()
+      try {
+        await putImageBlob(newImageId, pendingBlob)
+      } catch {
+        setImageStorageWarning(IMAGE_STORAGE_FULL_MESSAGE)
+        return null
+      }
+      nextDraft = { ...draft, image: { kind: 'upload', imageId: newImageId } }
+    }
+
     const saved: HookRecord = {
-      ...draft,
+      ...nextDraft,
       id: existing ? existing.id : createId('hook'),
       createdAt: existing ? existing.createdAt : new Date().toISOString(),
       timesPlayed: existing ? existing.timesPlayed : 0,
     } as HookRecord
+
     updateDoc((prev) => ({
       ...prev,
       hooks: existing
         ? prev.hooks.map((h) => (h.id === saved.id ? saved : h))
         : [saved, ...prev.hooks],
     }))
+
+    const newImageId = getHookUploadImageId(saved)
+    if (oldImageId && oldImageId !== newImageId) {
+      void deleteImageBlob(oldImageId)
+    }
+
     return saved
   }
 
-  const duplicateHook = (hookId: string) => {
+  const duplicateHook = async (hookId: string): Promise<void> => {
+    const source = doc.hooks.find((h) => h.id === hookId)
+    if (!source) return
+
+    let copy = duplicateHookRecord(source, createId('hook'))
+    const sourceImageId = getHookUploadImageId(source)
+    if (sourceImageId) {
+      try {
+        const { imageId } = await cloneImageBlob(sourceImageId)
+        copy = { ...copy, image: { kind: 'upload', imageId } } as HookRecord
+      } catch {
+        setImageStorageWarning(IMAGE_STORAGE_FULL_MESSAGE)
+        return
+      }
+    }
+
     updateDoc((prev) => {
-      const source = prev.hooks.find((h) => h.id === hookId)
-      if (!source) return prev
-      const copy = duplicateHookRecord(source, createId('hook'))
-      const idx = prev.hooks.indexOf(source)
+      const idx = prev.hooks.findIndex((h) => h.id === hookId)
+      if (idx === -1) return prev
       const next = [...prev.hooks]
       next.splice(idx + 1, 0, copy)
       return { ...prev, hooks: next }
@@ -345,10 +406,15 @@ export default function App() {
   }
 
   const deleteHook = (hookId: string) => {
+    const target = doc.hooks.find((h) => h.id === hookId)
+    const oldImageId = getHookUploadImageId(target ?? null)
     updateDoc((prev) => ({
       ...prev,
       hooks: prev.hooks.filter((h) => h.id !== hookId),
     }))
+    if (oldImageId) {
+      void deleteImageBlob(oldImageId)
+    }
   }
 
   const markHookPlayed = (hookId: string) => {
@@ -469,6 +535,8 @@ export default function App() {
             activeClass={activeClass}
             muted={doc.settings.muted}
             wizardRequestKey={hooksWizardKey}
+            imageStorageWarning={imageStorageWarning}
+            onDismissStorageWarning={() => setImageStorageWarning(null)}
             onSaveHook={saveHook}
             onDuplicateHook={duplicateHook}
             onDeleteHook={deleteHook}

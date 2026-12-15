@@ -1,10 +1,14 @@
 import type {
+  BuiltInSceneId,
   ClueDropHook,
   EmojiRebusHook,
   HookDraft,
   HookFormat,
   HookRecord,
   HookSubject,
+  MysteryZoomHook,
+  MysteryZoomImageSource,
+  MysteryZoomMode,
   OddWyrHook,
 } from './types'
 
@@ -19,6 +23,15 @@ export interface HookFormatMeta {
 }
 
 export const HOOK_FORMATS: HookFormatMeta[] = [
+  {
+    id: 'mystery-zoom',
+    label: 'Mystery Zoom',
+    shortLabel: 'Mystery Zoom',
+    tagline: 'Zoomed / pixelated image slowly clears up',
+    accentBg: '#2563EB',
+    accentText: '#FFFFFF',
+    accentTint: '#EFF6FF',
+  },
   {
     id: 'emoji-rebus',
     label: 'Emoji Rebus',
@@ -49,10 +62,55 @@ export const HOOK_FORMATS: HookFormatMeta[] = [
 ]
 
 export const FORMAT_META_BY_ID: Record<HookFormat, HookFormatMeta> = {
-  'emoji-rebus': HOOK_FORMATS[0],
-  'clue-drop': HOOK_FORMATS[1],
-  'odd-wyr': HOOK_FORMATS[2],
+  'mystery-zoom': HOOK_FORMATS[0],
+  'emoji-rebus': HOOK_FORMATS[1],
+  'clue-drop': HOOK_FORMATS[2],
+  'odd-wyr': HOOK_FORMATS[3],
 }
+
+export const BUILT_IN_SCENES: {
+  id: BuiltInSceneId
+  label: string
+  hint: string
+}[] = [
+  { id: 'volcano', label: 'Erupting Volcano', hint: 'Cross-section magma & lava' },
+  { id: 'water-cycle', label: 'Water Cycle', hint: 'Ocean, clouds, rain & peaks' },
+  { id: 'solar-system', label: 'Solar System', hint: 'Orbits, Saturn rings & Earth' },
+  { id: 'fraction-pizza', label: 'Fraction Wheel', hint: 'Sliced geometric pie chart' },
+]
+
+export function isBuiltInSceneId(value: unknown): value is BuiltInSceneId {
+  return (
+    value === 'water-cycle' ||
+    value === 'volcano' ||
+    value === 'solar-system' ||
+    value === 'fraction-pizza'
+  )
+}
+
+export function getBuiltInSceneLabel(sceneId: BuiltInSceneId): string {
+  return BUILT_IN_SCENES.find((s) => s.id === sceneId)?.label ?? 'Built-in scene'
+}
+
+export function getReferencedImageIds(hooks: HookRecord[]): Set<string> {
+  const ids = new Set<string>()
+  for (const hook of hooks) {
+    if (hook.format === 'mystery-zoom' && hook.image.kind === 'upload') {
+      ids.add(hook.image.imageId)
+    }
+  }
+  return ids
+}
+
+export function getHookUploadImageId(
+  hook: HookRecord | HookDraft | null | undefined,
+): string | null {
+  if (!hook || hook.format !== 'mystery-zoom') return null
+  return hook.image.kind === 'upload' ? hook.image.imageId : null
+}
+
+export const IMAGE_STORAGE_FULL_MESSAGE =
+  'Storage full — export a Backup and delete unused Hooks'
 
 export const SUBJECTS: HookSubject[] = [
   'Science',
@@ -72,6 +130,8 @@ export const EMOJI_BANK: string[] = [
 
 export function getHookStepCount(hook: HookRecord): number {
   switch (hook.format) {
+    case 'mystery-zoom':
+      return Math.min(5, Math.max(3, Math.round(hook.steps)))
     case 'emoji-rebus':
       return hook.revealMode === 'all-at-once'
         ? hook.hint.trim()
@@ -87,6 +147,20 @@ export function getHookStepCount(hook: HookRecord): number {
 
 export function createStarterDraft(format: HookFormat): HookDraft {
   switch (format) {
+    case 'mystery-zoom':
+      return {
+        format: 'mystery-zoom',
+        subject: 'Science',
+        teaserLabel: 'Space Zoom Mystery',
+        lessonTitle: 'The Solar System',
+        revealSubtext:
+          'Comparing inner rocky planets and outer gas giants orbiting our Sun.',
+        image: { kind: 'scene', sceneId: 'solar-system' },
+        zoomMode: 'both',
+        focalX: 76,
+        focalY: 58,
+        steps: 4,
+      }
     case 'clue-drop':
       return {
         format: 'clue-drop',
@@ -132,6 +206,12 @@ export function createStarterDraft(format: HookFormat): HookDraft {
 
 export function validateHookDraftStep2(draft: HookDraft): string | null {
   switch (draft.format) {
+    case 'mystery-zoom': {
+      if (draft.steps < 3 || draft.steps > 5) {
+        return 'Choose between 3 and 5 zoom steps.'
+      }
+      return null
+    }
     case 'clue-drop': {
       const filled = draft.clues.filter((c) => c.trim().length > 0)
       if (filled.length < 2) {
@@ -171,6 +251,17 @@ export function normalizeHookDraft(draft: HookDraft): HookDraft {
   const revealSubtext = draft.revealSubtext.trim()
 
   switch (draft.format) {
+    case 'mystery-zoom':
+      return {
+        ...draft,
+        subject,
+        teaserLabel,
+        lessonTitle,
+        revealSubtext,
+        focalX: Math.min(95, Math.max(5, Math.round(draft.focalX))),
+        focalY: Math.min(95, Math.max(5, Math.round(draft.focalY))),
+        steps: Math.min(5, Math.max(3, Math.round(draft.steps))),
+      }
     case 'clue-drop':
       return {
         ...draft,
@@ -249,6 +340,23 @@ function sanitizeBase(record: Record<string, unknown>) {
   }
 }
 
+function sanitizeMysteryZoomImage(raw: unknown): MysteryZoomImageSource | null {
+  if (!raw || typeof raw !== 'object') return null
+  const rec = raw as Record<string, unknown>
+  if (rec.kind === 'scene' && isBuiltInSceneId(rec.sceneId)) {
+    return { kind: 'scene', sceneId: rec.sceneId }
+  }
+  if (
+    rec.kind === 'upload' &&
+    typeof rec.imageId === 'string' &&
+    rec.imageId.trim().length > 0 &&
+    !rec.imageId.startsWith('data:')
+  ) {
+    return { kind: 'upload', imageId: rec.imageId.trim() }
+  }
+  return null
+}
+
 export function sanitizeHook(raw: unknown): HookRecord | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
@@ -256,6 +364,36 @@ export function sanitizeHook(raw: unknown): HookRecord | null {
   if (!base) return null
 
   switch (record.format) {
+    case 'mystery-zoom': {
+      const image = sanitizeMysteryZoomImage(record.image)
+      if (!image) return null
+      const zoomMode: MysteryZoomMode =
+        record.zoomMode === 'zoom' || record.zoomMode === 'pixelate'
+          ? record.zoomMode
+          : 'both'
+      const focalX =
+        typeof record.focalX === 'number' && Number.isFinite(record.focalX)
+          ? Math.min(95, Math.max(5, Math.round(record.focalX)))
+          : 50
+      const focalY =
+        typeof record.focalY === 'number' && Number.isFinite(record.focalY)
+          ? Math.min(95, Math.max(5, Math.round(record.focalY)))
+          : 50
+      const steps =
+        typeof record.steps === 'number' && Number.isFinite(record.steps)
+          ? Math.min(5, Math.max(3, Math.round(record.steps)))
+          : 4
+      const hook: MysteryZoomHook = {
+        ...base,
+        format: 'mystery-zoom',
+        image,
+        zoomMode,
+        focalX,
+        focalY,
+        steps,
+      }
+      return hook
+    }
     case 'emoji-rebus': {
       const emojis = Array.isArray(record.emojis)
         ? record.emojis.filter((e): e is string => typeof e === 'string' && e.trim().length > 0).slice(0, 6)
