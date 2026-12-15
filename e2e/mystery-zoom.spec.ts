@@ -6,8 +6,20 @@ test('uploads image to IndexedDB, renders Mystery Zoom <canvas> steps to Reveal,
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
 
-  // Generate a real high-contrast 240x160 PNG in-browser so canvas pixelation & zoom changes are measurable
-  const pngBytes = await page.evaluate(async () => {
+  // Navigate to Lesson Hooks
+  await page.getByRole('button', { name: /lesson hooks/i }).click()
+  await page.getByRole('button', { name: /new hook/i }).click()
+
+  const wizard = page.getByRole('dialog', { name: /create lesson hook/i })
+  await expect(wizard).toBeVisible()
+  await wizard.getByRole('radio', { name: /mystery zoom/i }).check()
+  const labelInput = wizard.getByLabel(/spoiler-free card label/i)
+  await labelInput.fill('Real Canvas Photo')
+  await wizard.getByRole('button', { name: /^next$/i }).click()
+
+  // Upload real high-contrast 240x160 PNG generated via <canvas> so pixelation & zoom changes are measurable
+  const fileInput = wizard.locator('input[type="file"]')
+  await fileInput.evaluate(async (input) => {
     const c = document.createElement('canvas')
     c.width = 240
     c.height = 160
@@ -23,26 +35,11 @@ test('uploads image to IndexedDB, renders Mystery Zoom <canvas> steps to Reveal,
     const blob = await new Promise<Blob>((resolve) =>
       c.toBlob((b) => resolve(b!), 'image/png'),
     )
-    return Array.from(new Uint8Array(await blob.arrayBuffer()))
-  })
-
-  // Navigate to Lesson Hooks
-  await page.getByRole('button', { name: /lesson hooks/i }).click()
-  await page.getByRole('button', { name: /new hook/i }).click()
-
-  const wizard = page.getByRole('dialog', { name: /create lesson hook/i })
-  await expect(wizard).toBeVisible()
-  await wizard.getByRole('radio', { name: /mystery zoom/i }).check()
-  const labelInput = wizard.getByLabel(/spoiler-free card label/i)
-  await labelInput.fill('Real Canvas Photo')
-  await wizard.getByRole('button', { name: /^next$/i }).click()
-
-  // Upload real PNG on Step 2
-  const fileInput = wizard.locator('input[type="file"]')
-  await fileInput.setInputFiles({
-    name: 'photo.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(pngBytes),
+    const dt = new DataTransfer()
+    dt.items.add(new File([blob], 'photo.png', { type: 'image/png' }))
+    const el = input as HTMLInputElement
+    el.files = dt.files
+    el.dispatchEvent(new Event('change', { bubbles: true }))
   })
 
   // Wait for upload processing to finish & pick focal point + 3 steps
