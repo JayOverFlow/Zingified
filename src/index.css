@@ -86,6 +86,11 @@
   );
 }
 
+.bg-paper-dots {
+  background-image: radial-gradient(rgba(17, 17, 17, 0.12) 1.2px, transparent 1.2px);
+  background-size: 16px 16px;
+}
+
 @keyframes flip-flap {
   0% {
     transform: perspective(600px) rotateX(-68deg);
@@ -127,6 +132,21 @@
   }
 }
 
+@keyframes stamp-slam {
+  0% {
+    transform: scale(1.38) rotate(-4deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.95) rotate(1.5deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-1deg);
+    opacity: 1;
+  }
+}
+
 .animate-spark-bob {
   transform: translate(-50%, -50%);
 }
@@ -150,6 +170,70 @@
   }
 }
 
+.animate-stamp-slam {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-stamp-slam {
+    animation: stamp-slam 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes point-float {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    transform: translate3d(0, -4px, 0) scale(1.08);
+    opacity: 1;
+  }
+  80% {
+    transform: translate3d(0, -20px, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, -30px, 0) scale(0.94);
+    opacity: 0;
+  }
+}
+
+.animate-point-float {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-point-float {
+    animation: point-float 1.15s ease-out both;
+  }
+}
+
+@keyframes confetti-burst {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--tx, 60px), var(--ty, -80px), 0) rotate(var(--rot, 240deg)) scale(0.7);
+    opacity: 0;
+  }
+}
+
+.confetti-piece {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .confetti-piece {
+    display: block;
+    animation: confetti-burst 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
 /* Native modal <dialog> scroll containment & backdrop (Modern Web Guidance) */
 dialog:modal {
   overscroll-behavior: contain;
@@ -167,6 +251,36 @@ dialog::backdrop {
   overscroll-behavior: contain;
   background-color: rgba(17, 17, 17, 0.6);
   backdrop-filter: blur(2px);
+}
+
+@keyframes card-land {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes winner-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-card-land {
+  animation: card-land 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-winner-pop {
+  animation: winner-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
