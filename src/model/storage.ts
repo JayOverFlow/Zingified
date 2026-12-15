@@ -77,7 +77,7 @@ function sanitizePointAwards(raw: unknown): PointAward[] {
   })
 }
 
-function sanitizeClassroom(raw: unknown): Classroom | null {
+export function sanitizeClassroom(raw: unknown): Classroom | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
   if (typeof record.id !== 'string' || typeof record.name !== 'string') return null
@@ -99,14 +99,86 @@ function sanitizeClassroom(raw: unknown): Classroom | null {
   }
 }
 
-export function migrateDocument(raw: unknown): ZingifiedDocument {
-  if (!raw || typeof raw !== 'object') {
-    return createEmptyDocument()
+function normalizeV0Document(record: Record<string, unknown>): Record<string, unknown> {
+  const rawSettings =
+    record.settings && typeof record.settings === 'object'
+      ? (record.settings as Record<string, unknown>)
+      : {}
+
+  const classes = Array.isArray(record.classes)
+    ? record.classes.map((cls) => {
+        if (!cls || typeof cls !== 'object') return cls
+        const c = cls as Record<string, unknown>
+        const students = Array.isArray(c.students)
+          ? c.students.map((stu) => {
+              if (!stu || typeof stu !== 'object') return stu
+              const s = stu as Record<string, unknown>
+              return {
+                ...s,
+                avatar: s.avatar ?? s.avatarId,
+              }
+            })
+          : c.students
+        const pointAwards = Array.isArray(c.pointAwards)
+          ? c.pointAwards.map((award) => {
+              if (!award || typeof award !== 'object') return award
+              const a = award as Record<string, unknown>
+              return {
+                ...a,
+                amount: a.amount ?? a.points,
+              }
+            })
+          : c.pointAwards
+        return {
+          ...c,
+          students,
+          pointAwards,
+        }
+      })
+    : record.classes
+
+  return {
+    ...record,
+    schemaVersion: 1,
+    classes,
+    settings: {
+      ...rawSettings,
+      muted: rawSettings.muted ?? rawSettings.soundMuted,
+      lastSelectedClassId:
+        rawSettings.lastSelectedClassId ?? rawSettings.activeClassId,
+    },
   }
-  const record = raw as Record<string, unknown>
-  const rawVersion = typeof record.schemaVersion === 'number' ? record.schemaVersion : 1
+}
+
+export type MigrateResult =
+  | { ok: true; doc: ZingifiedDocument }
+  | { ok: false; reason: 'future-version' | 'invalid'; message: string }
+
+export function tryMigrateDocument(raw: unknown): MigrateResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, reason: 'invalid', message: 'Invalid document format.' }
+  }
+  let record = raw as Record<string, unknown>
+  const rawVersion =
+    record.schemaVersion === undefined
+      ? 0
+      : typeof record.schemaVersion === 'number'
+        ? record.schemaVersion
+        : NaN
+
+  if (!Number.isInteger(rawVersion) || rawVersion < 0) {
+    return { ok: false, reason: 'invalid', message: 'Invalid schemaVersion.' }
+  }
   if (rawVersion > CURRENT_SCHEMA_VERSION) {
-    return createEmptyDocument()
+    return {
+      ok: false,
+      reason: 'future-version',
+      message: 'Update Zingified to open this file',
+    }
+  }
+
+  if (rawVersion < 1) {
+    record = normalizeV0Document(record)
   }
 
   const classes = Array.isArray(record.classes)
@@ -128,16 +200,26 @@ export function migrateDocument(raw: unknown): ZingifiedDocument {
       : (classes[0]?.id ?? null)
 
   return {
-    schemaVersion: CURRENT_SCHEMA_VERSION,
-    classes,
-    hooks: sanitizeHooks(record.hooks),
-    settings: {
-      muted: Boolean(rawSettings.muted),
-      lastSelectedClassId: validSelectedId,
-      lastBackupAt:
-        typeof rawSettings.lastBackupAt === 'string' ? rawSettings.lastBackupAt : null,
+    ok: true,
+    doc: {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      classes,
+      hooks: sanitizeHooks(record.hooks),
+      settings: {
+        muted: Boolean(rawSettings.muted),
+        lastSelectedClassId: validSelectedId,
+        lastBackupAt:
+          typeof rawSettings.lastBackupAt === 'string'
+            ? rawSettings.lastBackupAt
+            : null,
+      },
     },
   }
+}
+
+export function migrateDocument(raw: unknown): ZingifiedDocument {
+  const result = tryMigrateDocument(raw)
+  return result.ok ? result.doc : createEmptyDocument()
 }
 
 export function parseDocumentString(rawJson: string | null): ZingifiedDocument {
@@ -167,7 +249,7 @@ export function saveDocument(doc: ZingifiedDocument): SaveResult {
     return {
       ok: false,
       message:
-        'Browser storage is full — changes could not be saved. Free up browser storage space.',
+        'Browser storage is full — changes could not be saved. Export a Backup now and free up browser storage space.',
     }
   }
 }
