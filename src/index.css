@@ -66,6 +66,90 @@
   );
 }
 
+.bg-warn-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 10px,
+    rgba(255, 255, 255, 0.22) 10px,
+    rgba(255, 255, 255, 0.22) 20px
+  );
+}
+
+.bg-danger-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 8px,
+    rgba(255, 255, 255, 0.28) 8px,
+    rgba(255, 255, 255, 0.28) 16px
+  );
+}
+
+@keyframes flip-flap {
+  0% {
+    transform: perspective(600px) rotateX(-68deg);
+    opacity: 0.72;
+  }
+  55% {
+    transform: perspective(600px) rotateX(10deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(600px) rotateX(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes stage-shake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  12% { transform: translate3d(-10px, -4px, 0) rotate(-0.8deg); }
+  25% { transform: translate3d(10px, 4px, 0) rotate(0.8deg); }
+  38% { transform: translate3d(-8px, 3px, 0) rotate(-0.6deg); }
+  52% { transform: translate3d(8px, -3px, 0) rotate(0.6deg); }
+  66% { transform: translate3d(-5px, 2px, 0) rotate(-0.35deg); }
+  80% { transform: translate3d(4px, -2px, 0) rotate(0.25deg); }
+}
+
+@keyframes spark-bob {
+  0%, 100% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  50% { transform: translate(-50%, -50%) scale(1.18) rotate(12deg); }
+}
+
+@keyframes alarm-pop {
+  0% {
+    transform: scale(0.92) translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-spark-bob {
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-flip-flap {
+    transform-origin: center top;
+    animation: flip-flap 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-stage-shake {
+    animation: stage-shake 0.65s ease-out both;
+  }
+
+  .animate-spark-bob {
+    animation: spark-bob 0.75s ease-in-out infinite;
+  }
+
+  .animate-alarm-pop {
+    animation: alarm-pop 0.35s ease-out both;
+  }
+}
+
 /* Native modal <dialog> scroll containment & backdrop (Modern Web Guidance) */
 dialog:modal {
   overscroll-behavior: contain;

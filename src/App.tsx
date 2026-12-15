@@ -26,9 +26,11 @@ import {
   type AvatarId,
   type Classroom,
   type RosterToolSlot,
+  type TimerToolSlot,
   type ToolId,
   type ZingifiedDocument,
 } from './model/types'
+import { updateTimerToolSlot, useGlobalTimer } from './model/timer'
 import { AppShell } from './components/AppShell'
 import {
   CelebrationToast,
@@ -36,7 +38,9 @@ import {
 } from './components/CelebrationToast'
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
+import { MiniTimerPill } from './components/MiniTimerPill'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
+import { TimerHeaderActions, TimerTool } from './components/TimerTool'
 import { ToolIcon } from './components/ToolIcon'
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -52,6 +56,7 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
+  const [timerSettingsOpen, setTimerSettingsOpen] = useState(false)
   const [celebrationToast, setCelebrationToast] =
     useState<CelebrationToastData | null>(null)
 
@@ -249,6 +254,18 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
   }
 
+  const updateTimerSlot = (patch: Partial<TimerToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updateTimerToolSlot(c, patch))
+  }
+
+  const timer = useGlobalTimer({
+    activeClass,
+    activeTool,
+    muted: doc.settings.muted,
+    onUpdateSlot: updateTimerSlot,
+  })
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -289,10 +306,23 @@ export default function App() {
                 </button>
               )}
             </>
+          ) : activeTool === 'timer' ? (
+            <TimerHeaderActions
+              projectorFocus={timer.projectorFocus}
+              onToggleProjectorFocus={timer.toggleProjectorFocus}
+              onOpenSettings={() => setTimerSettingsOpen(true)}
+            />
           ) : undefined
         }
       >
-        {activeTool !== 'roster' ? (
+        {activeTool === 'timer' ? (
+          <TimerTool
+            timer={timer}
+            settingsOpen={timerSettingsOpen}
+            onOpenSettings={() => setTimerSettingsOpen(true)}
+            onCloseSettings={() => setTimerSettingsOpen(false)}
+          />
+        ) : activeTool !== 'roster' ? (
           <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-start gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
@@ -384,6 +414,8 @@ export default function App() {
         onUndo={undoLastPoint}
         onClose={() => setCelebrationToast(null)}
       />
+
+      <MiniTimerPill timer={timer} onOpenTimer={() => setActiveTool('timer')} />
     </MotionConfig>
   )
 }

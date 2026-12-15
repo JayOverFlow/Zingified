@@ -29,6 +29,15 @@ export interface RosterToolSlot {
   sort: RosterSortMode
 }
 
+export type AlarmSound = 'bell' | 'arcade' | 'chime'
+
+export interface TimerToolSlot {
+  durationSec: number
+  activityLabel: string
+  alarmSound: AlarmSound
+  finalTicks: boolean
+}
+
 export interface Student {
   id: string
   name: string
