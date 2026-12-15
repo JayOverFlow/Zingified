@@ -29,6 +29,18 @@ export interface RosterToolSlot {
   sort: RosterSortMode
 }
 
+export type PickerSkinId = 'slot' | 'wheel' | 'cards' | 'gacha' | 'race' | 'claw'
+
+export interface PickerToolSlot {
+  defaultSkin: PickerSkinId
+  fairNoRepeat: boolean
+  skipAbsent: boolean
+  skipCountsAsPicked: boolean
+  pickedIds: string[]
+  excludedIds: string[]
+  roundNumber: number
+}
+
 export interface Student {
   id: string
   name: string

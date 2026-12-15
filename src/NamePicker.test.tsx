@@ -1,0 +1,486 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { STORAGE_KEY } from './model/types'
+
+function installAudioMock() {
+  const createOscillator = vi.fn(() => ({
+    type: 'triangle',
+    frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+    connect: vi.fn(),
+    start: vi.fn(),
+    stop: vi.fn(),
+  }))
+  const createGain = vi.fn(() => ({
+    gain: {
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    },
+    connect: vi.fn(),
+  }))
+  vi.stubGlobal(
+    'AudioContext',
+    vi.fn(() => ({
+      currentTime: 0,
+      state: 'running',
+      destination: {},
+      resume: vi.fn().mockResolvedValue(undefined),
+      createOscillator,
+      createGain,
+    })),
+  )
+  return { createOscillator }
+}
+
+function installReducedMotionMock(matches: boolean) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' ? matches : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  )
+}
+
+async function setupClassWithStudents(
+  user: ReturnType<typeof userEvent.setup>,
+  className: string,
+  studentNames: string[],
+) {
+  if (screen.queryByRole('button', { name: /create first class/i })) {
+    await user.click(screen.getByRole('button', { name: /create first class/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create class/i })
+    await user.type(within(createDialog).getByLabelText(/class name/i), className)
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+  } else {
+    await user.click(screen.getByRole('button', { name: /manage classes/i }))
+    const managerDialog = screen.getByRole('dialog', { name: /manage classes/i })
+    await user.type(within(managerDialog).getByLabelText(/new class name/i), className)
+    await user.click(within(managerDialog).getByRole('button', { name: /add class/i }))
+    await user.click(within(managerDialog).getByRole('button', { name: /done/i }))
+  }
+
+  await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+  for (const name of studentNames) {
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const addDialog = screen.getByRole('dialog', { name: /add student/i })
+    await user.type(within(addDialog).getByLabelText(/student name/i), name)
+    await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+  }
+  await user.click(screen.getByRole('button', { name: /^classroom$/i }))
+}
+
+async function openNamePicker(user: ReturnType<typeof userEvent.setup>) {
+  const dock = screen.getByRole('complementary', { name: /tool dock/i })
+  await user.click(within(dock).getByRole('button', { name: /name picker/i }))
+}
+
+describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot Machine', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('opens on the 6-skin grid with per-Class Set Default star, gates unimplemented skins, and navigates stage <-> grid', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+    await openNamePicker(user)
+
+    expect(
+      screen.getByRole('heading', { name: /choose a name picker skin/i }),
+    ).toBeInTheDocument()
+
+    const skinNames = [
+      'Slot Machine',
+      'Spin Wheel',
+      'Mystery Card Flip',
+      'Gacha Capsule',
+      'Horse Race',
+      'Claw Machine',
+    ]
+    for (const name of skinNames) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument()
+    }
+
+    // Slot Machine is initially starred as default and has an enabled Open Stage button
+    const slotDefaultBtn = screen.getByRole('button', {
+      name: /set slot machine as default/i,
+    })
+    expect(slotDefaultBtn).toHaveAttribute('aria-pressed', 'true')
+
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    expect(within(slotCard).getByRole('button', { name: /open stage/i })).toBeEnabled()
+
+    // Unimplemented skins are clearly marked Coming Soon and cleanly gated
+    for (const unbuilt of skinNames.slice(1)) {
+      const card = screen.getByRole('heading', { name: unbuilt }).closest('article')!
+      expect(within(card).getByText(/coming soon/i)).toBeInTheDocument()
+      expect(within(card).getByRole('button', { name: /open stage/i })).toBeDisabled()
+    }
+
+    // Set Default persists per Class in toolSlots.picker
+    const wheelDefaultBtn = screen.getByRole('button', {
+      name: /set spin wheel as default/i,
+    })
+    await user.click(wheelDefaultBtn)
+    expect(wheelDefaultBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(slotDefaultBtn).toHaveAttribute('aria-pressed', 'false')
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].toolSlots.picker.defaultSkin).toBe('wheel')
+
+    // Remount persists defaultSkin for Period 2 — Math
+    firstRender.unmount()
+    render(<App />)
+    await openNamePicker(user)
+    expect(
+      screen.getByRole('button', { name: /set spin wheel as default/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // Open Slot Machine stage and return via <- All 6 Skins
+    const slotCardAfter = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCardAfter).getByRole('button', { name: /open stage/i }))
+    expect(
+      screen.getByRole('region', { name: /slot machine stage/i }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /all 6 skins/i }))
+    expect(
+      screen.getByRole('heading', { name: /choose a name picker skin/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('runs Slot Machine 3-row drum with decelerating roll, lever/Space trigger, dialog guard, sound + Mute, and reduced-motion fallback', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+
+    const stage = screen.getByRole('region', { name: /slot machine stage/i })
+    expect(within(stage).getByText('PREV')).toBeInTheDocument()
+    expect(within(stage).getByText('PAYLINE')).toBeInTheDocument()
+    expect(within(stage).getByText('NEXT')).toBeInTheDocument()
+    expect(within(stage).getByRole('button', { name: /pull lever/i })).toBeInTheDocument()
+    expect(within(stage).getByRole('button', { name: /pull slot machine lever/i })).toBeInTheDocument()
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    // Open Manage Classes dialog -> Space must NOT spin behind an open <dialog>
+    fireEvent.click(screen.getByRole('button', { name: /manage classes/i }))
+    const managerDialog = screen.getByRole('dialog', { name: /manage classes/i })
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    expect(within(stage).queryByText(/rolling/i)).not.toBeInTheDocument()
+    expect(createOscillator).not.toHaveBeenCalled()
+    fireEvent.click(within(managerDialog).getByRole('button', { name: /done/i }))
+
+    // Space triggers decelerating roll with sound
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+    expect(within(stage).getByRole('button', { name: /rolling drum/i })).toBeDisabled()
+    expect(createOscillator).toHaveBeenCalled()
+
+    // Decelerating roll is still running mid-spin at 1000ms, completes by 4500ms
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(3500)
+    })
+    expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    expect(within(stage).getByText('PICKED')).toBeInTheDocument()
+
+    // Dismiss winner spotlight if open, mute sound, pull mechanical lever -> silent
+    const callsBeforeMute = createOscillator.mock.calls.length
+    if (screen.queryByRole('dialog')) {
+      fireEvent.click(screen.getByRole('button', { name: /close/i }))
+    }
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.click(within(stage).getByRole('button', { name: /pull slot machine lever/i }))
+    act(() => {
+      vi.advanceTimersByTime(4500)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+  })
+
+  it('uses static/instant Slot Machine reveal when prefers-reduced-motion is enabled', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+    ])
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+
+    const stage = screen.getByRole('region', { name: /slot machine stage/i })
+    await user.click(within(stage).getByRole('button', { name: /pull lever/i }))
+
+    // Instant fallback completes cleanly without multi-second reel timers
+    expect(await within(stage).findByText('LOCKED!')).toBeInTheDocument()
+    expect(within(stage).getByText('PICKED')).toBeInTheDocument()
+  })
+
+  it('opens Winner Spotlight <dialog> without Points totals, awards +2/+1 via shared pipeline with Undo +N, and supports Pick Next (Space)', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+
+    // Give every Student 1 Point in Roster first so any picked winner has an existing Points total
+    for (const stamp of screen.getAllByRole('button', { name: /award \+1 point/i })) {
+      await user.click(stamp)
+    }
+
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+
+    // Oversized avatar + name without cumulative Points totals
+    const winnerHeading = within(spotlight).getByRole('heading', { level: 3 })
+    const winner1Name = winnerHeading.textContent!.trim()
+    expect(['Maya Lin', 'Leo Patel', 'Amara Okafor']).toContain(winner1Name)
+    expect(spotlight.querySelector('svg[width="84"]')).toBeInTheDocument()
+    expect(within(spotlight).queryByText(/\b\d+\s*pts?\b/i)).not.toBeInTheDocument()
+
+    // Award Nailed it +2 through shared Point-award pipeline
+    const oscBeforeAward = createOscillator.mock.calls.length
+    await user.click(within(spotlight).getByRole('button', { name: /nailed it/i }))
+    expect(createOscillator.mock.calls.length).toBeGreaterThan(oscBeforeAward)
+    expect(within(spotlight).getByText(/awarded \+2/i)).toBeInTheDocument()
+
+    const toastRegion = screen.getByRole('region', { name: /point notifications/i })
+    expect(within(toastRegion).getByText(`+2 · ${winner1Name}`)).toBeInTheDocument()
+
+    let saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].pointAwards).toHaveLength(4)
+    expect(saved.classes[0].pointAwards[3].amount).toBe(2)
+
+    // Pick Next via Space starts the next pick
+    await user.keyboard(' ')
+    const spotlight2 = await screen.findByRole('dialog', { name: /selected student/i })
+    const winner2Name = within(spotlight2).getByRole('heading', { level: 3 }).textContent!.trim()
+    expect(winner2Name).not.toBe(winner1Name)
+
+    // Award Good try +1
+    await user.click(within(spotlight2).getByRole('button', { name: /good try/i }))
+    expect(within(spotlight2).getByText(/awarded \+1/i)).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: /point notifications/i })).getByText(
+        `+1 · ${winner2Name}`,
+      ),
+    ).toBeInTheDocument()
+
+    // Close Winner Spotlight and use header Undo +1 then Undo +2
+    await user.click(within(spotlight2).getByRole('button', { name: /close winner spotlight/i }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const header = screen.getByRole('banner')
+    await user.click(within(header).getByRole('button', { name: /undo \+1/i }))
+    await user.click(within(header).getByRole('button', { name: /undo \+2/i }))
+
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].pointAwards).toHaveLength(3)
+  })
+
+  it('tracks live attendance, 1-click benching, return-to-pool, Session Pick Log, New Round, Round wrap, and persists pool state', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+      'Zoe Diaz',
+    ])
+
+    // Mark Leo Patel Late and Zoe Diaz Absent in Roster & Attendance
+    await user.click(screen.getByRole('button', { name: /leo patel: present/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: present/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: late/i }))
+
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+
+    // Fairness switches default ON; Late stays in Up Next; Absent goes to Skipped
+    expect(
+      within(rail).getByRole('switch', { name: /no repeats/i }),
+    ).toBeChecked()
+    expect(
+      within(rail).getByRole('switch', { name: /skip absent/i }),
+    ).toBeChecked()
+    expect(
+      within(rail).getByRole('switch', { name: /skip.*counts/i }),
+    ).toBeChecked()
+
+    expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
+    expect(within(rail).getByRole('button', { name: /bench maya lin/i })).toBeInTheDocument()
+    expect(within(rail).getByRole('button', { name: /bench leo patel/i })).toBeInTheDocument()
+    expect(within(rail).getByLabelText(/late \(eligible\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/skipped \(1 absent · 0 benched\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/zoe diaz \(absent\)/i)).toBeInTheDocument()
+
+    // 1-click benching and un-benching
+    await user.click(within(rail).getByRole('button', { name: /bench leo patel/i }))
+    expect(within(rail).getByText(/up next · round 1 \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/skipped \(1 absent · 1 benched\)/i)).toBeInTheDocument()
+
+    await user.click(within(rail).getByRole('button', { name: /un-bench leo patel/i }))
+    expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
+
+    // Spin once, award +2, check Picked This Round & Session Pick Log
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spotlight1 = await screen.findByRole('dialog', { name: /selected student/i })
+    const winner1 = within(spotlight1).getByRole('heading', { level: 3 }).textContent!.trim()
+    await user.click(within(spotlight1).getByRole('button', { name: /nailed it/i }))
+    await user.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
+
+    expect(within(rail).getByText(/up next · round 1 \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/session pick log \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/\+2 nailed it/i)).toBeInTheDocument()
+
+    // Return picked Student to pool via ↺
+    await user.click(
+      within(rail).getByRole('button', { name: new RegExp(`return ${winner1} to pool`, 'i') }),
+    )
+    expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
+
+    // Pick both eligible Students -> completes Round 1
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spA = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(spA).getByRole('button', { name: /close winner spotlight/i }))
+
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spB = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(spB).getByRole('button', { name: /close winner spotlight/i }))
+
+    expect(within(rail).getByText(/up next · round 1 \(0\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/round complete/i)).toBeInTheDocument()
+
+    // Next pick auto-wraps to Round 2
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spC = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(spC).getByRole('button', { name: /close winner spotlight/i }))
+
+    expect(within(rail).getByText(/up next · round 2 \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
+
+    // Manual New Round resets to Round 3
+    await user.click(within(rail).getByRole('button', { name: /new round/i }))
+    expect(within(rail).getByText(/up next · round 3 \(2\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
+
+    // Live attendance sync: mark Zoe Diaz Present in Roster -> appears in Up Next
+    const dock = screen.getByRole('complementary', { name: /tool dock/i })
+    await user.click(within(dock).getByRole('button', { name: /roster & attendance/i }))
+    await user.click(screen.getByRole('button', { name: /zoe diaz: absent/i }))
+    await openNamePicker(user)
+    const slotCard2 = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard2).getByRole('button', { name: /open stage/i }))
+
+    const railAfter = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    expect(within(railAfter).getByText(/up next · round 3 \(3\)/i)).toBeInTheDocument()
+
+    // Persistence across remount
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].toolSlots.picker.roundNumber).toBe(3)
+    firstRender.unmount()
+    render(<App />)
+    await openNamePicker(user)
+    const slotCard3 = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard3).getByRole('button', { name: /open stage/i }))
+    expect(screen.getByText(/up next · round 3 \(3\)/i)).toBeInTheDocument()
+  })
+
+  it('obeys skipCountsAsPicked and Skip Absent fairness toggles', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel'])
+    // Mark Leo Patel Absent
+    await user.click(screen.getByRole('button', { name: /leo patel: present/i }))
+    await user.click(screen.getByRole('button', { name: /leo patel: late/i }))
+
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+
+    // With skipCountsAsPicked ON: Skip marks Maya Lin picked
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const sp1 = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(sp1).getByRole('button', { name: /^skip/i }))
+    expect(within(sp1).getByText(/skipped \(marked picked\)/i)).toBeInTheDocument()
+    await user.click(within(sp1).getByRole('button', { name: /close winner spotlight/i }))
+    expect(within(rail).getByText(/up next · round 1 \(0\)/i)).toBeInTheDocument()
+
+    // Toggle skipCountsAsPicked OFF: Skip returns Student to remaining pool
+    await user.click(within(rail).getByRole('switch', { name: /skip.*counts/i }))
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const sp2 = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(sp2).getByRole('button', { name: /^skip/i }))
+    expect(within(sp2).getByText(/skipped \(returned to pool\)/i)).toBeInTheDocument()
+    await user.click(within(sp2).getByRole('button', { name: /close winner spotlight/i }))
+    expect(within(rail).getByText(/up next · round 2 \(1\)/i)).toBeInTheDocument()
+
+    // Toggle Skip Absent OFF: Absent Leo Patel joins eligible pool
+    await user.click(within(rail).getByRole('switch', { name: /skip absent/i }))
+    expect(within(rail).getByText(/up next · round 2 \(2\)/i)).toBeInTheDocument()
+
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].toolSlots.picker).toMatchObject({
+      skipAbsent: false,
+      skipCountsAsPicked: false,
+      roundNumber: 2,
+    })
+  })
+})

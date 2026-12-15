@@ -12,6 +12,7 @@ import {
   undoLastPointAward,
   updateRosterToolSlot,
 } from './model/classroom'
+import { updatePickerToolSlot } from './model/picker'
 import { playPointChime } from './model/sound'
 import {
   createId,
@@ -25,6 +26,7 @@ import {
   type AttendanceStatus,
   type AvatarId,
   type Classroom,
+  type PickerToolSlot,
   type RosterToolSlot,
   type ToolId,
   type ZingifiedDocument,
@@ -36,6 +38,7 @@ import {
 } from './components/CelebrationToast'
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
+import { NamePickerTool } from './components/NamePickerTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
 import { ToolIcon } from './components/ToolIcon'
 
@@ -249,6 +252,13 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
   }
 
+  const updatePickerSlot = (patch: Partial<PickerToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updatePickerToolSlot(c, patch))
+  }
+
+  const isBuiltTool = activeTool === 'roster' || activeTool === 'picker'
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -272,12 +282,14 @@ export default function App() {
         }
         saveError={saveError}
         headerExtra={
-          activeTool === 'roster' && activeClass ? (
+          isBuiltTool && activeClass ? (
             <>
-              <RosterModeToggle
-                manageMode={manageRosterMode}
-                onChangeManageMode={setManageRosterMode}
-              />
+              {activeTool === 'roster' && (
+                <RosterModeToggle
+                  manageMode={manageRosterMode}
+                  onChangeManageMode={setManageRosterMode}
+                />
+              )}
               {latestAward && (
                 <button
                   type="button"
@@ -285,14 +297,14 @@ export default function App() {
                   className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Undo +1
+                  Undo +{latestAward.amount}
                 </button>
               )}
             </>
           ) : undefined
         }
       >
-        {activeTool !== 'roster' ? (
+        {!isBuiltTool ? (
           <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-start gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
@@ -340,6 +352,13 @@ export default function App() {
               Create First Class
             </button>
           </section>
+        ) : activeTool === 'picker' ? (
+          <NamePickerTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            onAwardPoints={awardPoints}
+            onUpdateSlot={updatePickerSlot}
+          />
         ) : (
           <RosterTool
             activeClass={activeClass}

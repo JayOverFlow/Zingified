@@ -38,8 +38,8 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
       expect(within(dock).getByRole('button', { name: new RegExp(toolName, 'i') })).toBeInTheDocument()
     }
 
-    await user.click(within(dock).getByRole('button', { name: /name picker/i }))
-    expect(within(header).getByRole('heading', { name: /name picker/i })).toBeInTheDocument()
+    await user.click(within(dock).getByRole('button', { name: /group maker/i }))
+    expect(within(header).getByRole('heading', { name: /group maker/i })).toBeInTheDocument()
     expect(screen.getByText(/coming soon/i)).toBeInTheDocument()
 
     // Mute toggles via rail button and via M key
