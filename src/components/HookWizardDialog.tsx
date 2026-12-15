@@ -712,7 +712,7 @@ export function HookWizardDialog({
                     type="text"
                     value={draft.teaserLabel}
                     onChange={(e) => setDraft({ ...draft, teaserLabel: e.target.value })}
-                    placeholder="e.g. Tuesday Science Warm-Up"
+                    placeholder="e.g. Tuesday Science Opener"
                     className="min-h-11 w-full rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-medium"
                   />
                 </div>

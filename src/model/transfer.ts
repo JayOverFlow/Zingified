@@ -162,7 +162,7 @@ export async function readFileText(file: File): Promise<string> {
   })
 }
 
-export function dataUrlToBlob(dataUrl: string): Blob {
+function decodeDataUrlBytes(dataUrl: string): { mime: string; bytes: Uint8Array } {
   const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(
     dataUrl.trim(),
   )
@@ -182,31 +182,99 @@ export function dataUrlToBlob(dataUrl: string): Blob {
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i)
   }
-  return new Blob([bytes], { type: mime })
+  return { mime, bytes }
 }
 
-export interface PreparedBackupImport {
-  doc: ZingifiedDocument
-  images: Map<string, Blob>
+function readAscii(bytes: Uint8Array, start: number, end: number): string {
+  let out = ''
+  for (let i = start; i < end && i < bytes.length; i++) {
+    out += String.fromCharCode(bytes[i])
+  }
+  return out
 }
 
-export type BackupPrepareResult =
-  | { ok: true; prepared: PreparedBackupImport }
+function hasValidImageMagicBytes(bytes: Uint8Array, mime: string): boolean {
+  switch (mime) {
+    case 'image/png':
+      return (
+        bytes.length >= 8 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47 &&
+        bytes[4] === 0x0d &&
+        bytes[5] === 0x0a &&
+        bytes[6] === 0x1a &&
+        bytes[7] === 0x0a
+      )
+    case 'image/jpeg':
+    case 'image/jpg':
+      return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    case 'image/gif': {
+      const head = readAscii(bytes, 0, 6)
+      return head === 'GIF87a' || head === 'GIF89a'
+    }
+    case 'image/webp':
+      return (
+        bytes.length >= 12 &&
+        readAscii(bytes, 0, 4) === 'RIFF' &&
+        readAscii(bytes, 8, 12) === 'WEBP'
+      )
+    case 'image/svg+xml': {
+      const text = new TextDecoder().decode(bytes).trim().toLowerCase()
+      return (
+        (text.startsWith('<svg') || text.startsWith('<?xml')) &&
+        text.includes('<svg')
+      )
+    }
+    default:
+      return false
+  }
+}
+
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const { mime, bytes } = decodeDataUrlBytes(dataUrl)
+  return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime })
+}
+
+async function decodeAndVerifyImageDataUrl(dataUrl: string): Promise<Blob> {
+  const { mime, bytes } = decodeDataUrlBytes(dataUrl)
+  if (!hasValidImageMagicBytes(bytes, mime)) {
+    throw new Error('Invalid image header or magic bytes.')
+  }
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime })
+  if (typeof createImageBitmap === 'function' && mime !== 'image/svg+xml') {
+    const bitmap = await createImageBitmap(blob)
+    bitmap.close()
+  }
+  return blob
+}
+
+type EnvelopeParseResult =
+  | {
+      ok: true
+      schemaVersion: number
+      payload: Record<string, unknown>
+    }
   | { ok: false; message: string }
 
-export function prepareBackupImport(rawJson: string): BackupPrepareResult {
+function parseZingifiedEnvelope(
+  rawJson: string,
+  expectedScope: 'backup' | 'class',
+): EnvelopeParseResult {
+  const label = expectedScope === 'backup' ? 'Backup' : 'Class file'
   let parsed: unknown
   try {
     parsed = JSON.parse(rawJson)
   } catch {
     return {
       ok: false,
-      message: 'Invalid JSON file — could not read this Backup.',
+      message: `Invalid JSON file — could not read this ${label}.`,
     }
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, message: 'Invalid Backup file structure.' }
+    return { ok: false, message: `Invalid ${label} structure.` }
   }
 
   const envelope = parsed as Record<string, unknown>
@@ -223,27 +291,56 @@ export function prepareBackupImport(rawJson: string): BackupPrepareResult {
     !Number.isInteger(schemaVersion) ||
     schemaVersion < 0
   ) {
-    return { ok: false, message: 'Invalid schemaVersion in Backup file.' }
+    return { ok: false, message: `Invalid schemaVersion in ${label}.` }
   }
   if (schemaVersion > CURRENT_SCHEMA_VERSION) {
     return { ok: false, message: FUTURE_SCHEMA_ERROR }
   }
 
-  if (envelope.scope === 'class') {
+  if (expectedScope === 'backup' && envelope.scope === 'class') {
     return {
       ok: false,
       message: 'This is a Class file, not a Backup. Import it from Manage Classes.',
     }
   }
-  if (envelope.scope !== 'backup') {
-    return { ok: false, message: 'Unsupported file scope for Backup import.' }
+  if (expectedScope === 'class' && envelope.scope === 'backup') {
+    return {
+      ok: false,
+      message: 'This is a full Backup file, not a Class file. Import it from Backup.',
+    }
+  }
+  if (envelope.scope !== expectedScope) {
+    return { ok: false, message: `Unsupported file scope for ${label} import.` }
   }
 
   const payload = envelope.payload
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return { ok: false, message: 'Invalid Backup payload.' }
+    return { ok: false, message: `Invalid ${label} payload.` }
   }
-  const payloadObj = payload as Record<string, unknown>
+
+  return {
+    ok: true,
+    schemaVersion,
+    payload: payload as Record<string, unknown>,
+  }
+}
+
+export interface PreparedBackupImport {
+  doc: ZingifiedDocument
+  images: Map<string, Blob>
+}
+
+export type BackupPrepareResult =
+  | { ok: true; prepared: PreparedBackupImport }
+  | { ok: false; message: string }
+
+export async function prepareBackupImport(
+  rawJson: string,
+): Promise<BackupPrepareResult> {
+  const parsed = parseZingifiedEnvelope(rawJson, 'backup')
+  if (!parsed.ok) return parsed
+
+  const { schemaVersion, payload: payloadObj } = parsed
   if (!Array.isArray(payloadObj.classes)) {
     return { ok: false, message: 'Invalid Backup payload: missing Classes list.' }
   }
@@ -274,7 +371,7 @@ export function prepareBackupImport(rawJson: string): BackupPrepareResult {
         }
       }
       try {
-        images.set(imageId, dataUrlToBlob(dataUrl))
+        images.set(imageId, await decodeAndVerifyImageDataUrl(dataUrl))
       } catch {
         return {
           ok: false,
@@ -515,55 +612,11 @@ export function importClassFile(
   rawJson: string,
   existingClasses: Classroom[],
 ): { ok: true; classroom: Classroom } | { ok: false; message: string } {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(rawJson)
-  } catch {
-    return {
-      ok: false,
-      message: 'Invalid JSON file — could not read this Class file.',
-    }
-  }
+  const parsed = parseZingifiedEnvelope(rawJson, 'class')
+  if (!parsed.ok) return parsed
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, message: 'Invalid Class file structure.' }
-  }
-
-  const envelope = parsed as Record<string, unknown>
-  if (envelope.app !== ZINGIFIED_APP_ID) {
-    return {
-      ok: false,
-      message: 'This file is not a valid Zingified .zingified.json file.',
-    }
-  }
-
-  const schemaVersion = envelope.schemaVersion
-  if (
-    typeof schemaVersion !== 'number' ||
-    !Number.isInteger(schemaVersion) ||
-    schemaVersion < 0
-  ) {
-    return { ok: false, message: 'Invalid schemaVersion in Class file.' }
-  }
-  if (schemaVersion > CURRENT_SCHEMA_VERSION) {
-    return { ok: false, message: FUTURE_SCHEMA_ERROR }
-  }
-
-  if (envelope.scope === 'backup') {
-    return {
-      ok: false,
-      message: 'This is a full Backup file, not a Class file. Import it from Backup.',
-    }
-  }
-  if (envelope.scope !== 'class') {
-    return { ok: false, message: 'Unsupported file scope for Class file import.' }
-  }
-
-  const payload = envelope.payload
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return { ok: false, message: 'Invalid Class file payload.' }
-  }
-  const rawClass = (payload as Record<string, unknown>).class
+  const { schemaVersion, payload } = parsed
+  const rawClass = payload.class
   const migrated = tryMigrateDocument({
     schemaVersion,
     classes: [rawClass],

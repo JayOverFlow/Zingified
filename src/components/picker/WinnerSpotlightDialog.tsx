@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import {
   CheckCircle2,
   FastForward,
+  RotateCcw,
   RotateCw,
   Sparkles,
   ThumbsUp,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { PickOutcome } from '../../model/picker'
-import type { Student } from '../../model/types'
+import type { PointAward, Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
 import { NativeDialog } from '../NativeDialog'
 
@@ -18,6 +19,8 @@ interface WinnerSpotlightDialogProps {
   winner: Student | null
   outcomeRecorded: PickOutcome | null
   skipCountsAsPicked: boolean
+  latestAward: PointAward | null
+  onUndoLastPoint: () => void
   onRecordOutcome: (outcome: PickOutcome) => void
   onPickNext: () => void
   onClose: () => void
@@ -28,6 +31,8 @@ export function WinnerSpotlightDialog({
   winner,
   outcomeRecorded,
   skipCountsAsPicked,
+  latestAward,
+  onUndoLastPoint,
   onRecordOutcome,
   onPickNext,
   onClose,
@@ -48,7 +53,17 @@ export function WinnerSpotlightDialog({
     >
       {winner && (
         <div data-picker-spotlight="true" className="w-[min(92vw,640px)]">
-          <div className="mb-2 flex justify-end">
+          <div className="mb-2 flex items-center justify-end gap-2">
+            {latestAward && (
+              <button
+                type="button"
+                onClick={onUndoLastPoint}
+                className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-[3px] border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                Undo +{latestAward.amount}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

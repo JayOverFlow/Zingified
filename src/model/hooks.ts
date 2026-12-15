@@ -192,7 +192,7 @@ export function createStarterDraft(format: HookFormat): HookDraft {
       return {
         format: 'odd-wyr',
         subject: 'Math',
-        teaserLabel: 'Shape Debate Warm-Up',
+        teaserLabel: 'Shape Debate Opener',
         lessonTitle: 'Polygons & Curved Shapes',
         revealSubtext: 'Sorting shapes by straight sides, angles, and symmetry.',
         subMode: 'odd-one-out',

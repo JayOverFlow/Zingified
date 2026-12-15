@@ -417,13 +417,37 @@ export function dealTeams(
   }
 
   const eligibleIds = new Set(eligible.map((s) => s.id))
-  const teamIds = Array.from({ length: count }, (_, i) => `team-${i + 1}`)
+  const usedTeamIds = new Set<string>()
+  const teamIds = Array.from({ length: count }, (_, i) => {
+    const existingId = slot.teams[i]?.id
+    if (existingId && !usedTeamIds.has(existingId)) {
+      usedTeamIds.add(existingId)
+      return existingId
+    }
+    let candidate = `team-${i + 1}`
+    let suffix = i + 1
+    while (usedTeamIds.has(candidate)) {
+      suffix++
+      candidate = `team-${suffix}`
+    }
+    usedTeamIds.add(candidate)
+    return candidate
+  })
 
   const lockedBuckets: string[][] = Array.from({ length: count }, () => [])
   const lockedSet = new Set<string>()
   for (const [studentId, teamId] of Object.entries(slot.lockedByTeam)) {
     if (!eligibleIds.has(studentId)) continue
-    const idx = teamIds.indexOf(teamId)
+    let idx = teamIds.indexOf(teamId)
+    if (idx === -1) {
+      const match = /^team-(\d+)$/.exec(teamId)
+      if (match) {
+        const parsed = Number(match[1]) - 1
+        if (parsed >= 0 && parsed < count) {
+          idx = parsed
+        }
+      }
+    }
     if (idx !== -1) {
       lockedBuckets[idx].push(studentId)
       lockedSet.add(studentId)

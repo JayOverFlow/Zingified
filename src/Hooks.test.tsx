@@ -46,7 +46,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
     await user.selectOptions(within(wizard).getByLabelText(/subject/i), 'Science')
     const labelInput = within(wizard).getByLabelText(/spoiler-free card label/i)
     await user.clear(labelInput)
-    await user.type(labelInput, 'Monday Warm-Up')
+    await user.type(labelInput, 'Monday Opener')
 
     // Advance to Step 2 -> focus moves to Step 2 heading & aria-current updates
     await user.click(within(wizard).getByRole('button', { name: /^next$/i }))
@@ -97,7 +97,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
     const card = screen.getByRole('article')
     expect(within(card).getByText('Science')).toBeInTheDocument()
     expect(within(card).getByText(/4 steps/i)).toBeInTheDocument()
-    expect(within(card).getByText('Monday Warm-Up')).toBeInTheDocument()
+    expect(within(card).getByText('Monday Opener')).toBeInTheDocument()
     expect(within(card).getByRole('heading', { name: 'Gravity & Orbits' })).toBeInTheDocument()
     expect(within(card).getByText(originalSecond)).toBeInTheDocument()
 
@@ -350,7 +350,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       await user.click(within(oddWiz).getByRole('button', { name: /3\. secret reveal/i }))
       await user.click(within(oddWiz).getByRole('button', { name: /save & play now/i }))
 
-      const oddTheater = screen.getByRole('dialog', { name: /shape debate warm-up/i })
+      const oddTheater = screen.getByRole('dialog', { name: /shape debate opener/i })
       const triangleTile = within(oddTheater).getByRole('button', { name: /triangle/i })
       await user.click(triangleTile)
       expect(triangleTile).toHaveAttribute('aria-pressed', 'true')
@@ -427,7 +427,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
             id: 'hook_1',
             format: 'clue-drop',
             subject: 'Science',
-            teaserLabel: 'Quick Warm-Up',
+            teaserLabel: 'Quick Opener',
             lessonTitle: 'Water Cycle',
             revealSubtext: 'Evaporation and rain.',
             createdAt: '2026-12-15T00:00:00Z',
@@ -450,7 +450,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       )
 
       await user.click(screen.getByRole('button', { name: /play hook/i }))
-      const theater = screen.getByRole('dialog', { name: /quick warm-up/i })
+      const theater = screen.getByRole('dialog', { name: /quick opener/i })
 
       // Advance Clue 1 -> Clue 2 -> Guess Beat -> Reveal
       await user.keyboard(' ')
@@ -501,7 +501,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
         }),
       )
       await user.click(screen.getByRole('button', { name: /play hook/i }))
-      const theater2 = screen.getByRole('dialog', { name: /quick warm-up/i })
+      const theater2 = screen.getByRole('dialog', { name: /quick opener/i })
       await user.keyboard(' ')
       await user.keyboard(' ')
       await user.keyboard(' ')

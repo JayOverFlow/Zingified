@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Copy, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react'
+import { shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
   FORMAT_META_BY_ID,
   getBuiltInSceneLabel,
@@ -151,14 +152,7 @@ export function HooksTool({
   useEffect(() => {
     if (wizardOpen || playingHookId || deletingHook) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.code !== 'Space' && e.key !== ' ') return
-      if (
-        e.target instanceof HTMLElement &&
-        e.target.closest('button, a, input, select, textarea')
-      ) {
-        return
-      }
+      if (shouldIgnoreSpaceShortcut(e)) return
       e.preventDefault()
       setEditingHook(null)
       setWizardFormat('clue-drop')

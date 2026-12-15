@@ -9,6 +9,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react'
+import { shouldIgnoreSpaceShortcut } from '../model/dom'
 import type { RankedStudent } from '../model/leaderboard'
 import {
   playLeaderboardTap,
@@ -153,13 +154,7 @@ export function Top5StageDialog({
   useEffect(() => {
     if (!open || allRevealed || nextIndexToReveal === null) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.code !== 'Space' && e.key !== ' ') return
-      if (
-        e.target instanceof HTMLElement &&
-        e.target.closest('button, a, input, select, textarea') &&
-        !e.target.hasAttribute('data-stage-reveal')
-      ) {
+      if (shouldIgnoreSpaceShortcut(e, { allowSelector: '[data-stage-reveal]' })) {
         return
       }
       e.preventDefault()

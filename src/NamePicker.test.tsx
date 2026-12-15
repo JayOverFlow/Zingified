@@ -481,4 +481,33 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
       roundNumber: 2,
     })
   })
+
+  it('reverts the award when clicking Undo +2 inside the Winner Spotlight <dialog> header', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel'])
+    await openNamePicker(user)
+    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+
+    expect(within(spotlight).queryByRole('button', { name: /undo \+/i })).not.toBeInTheDocument()
+
+    await user.click(within(spotlight).getByRole('button', { name: /nailed it/i }))
+    expect(within(spotlight).getByText(/awarded \+2/i)).toBeInTheDocument()
+
+    let saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].pointAwards).toHaveLength(1)
+
+    const undoBtn = within(spotlight).getByRole('button', { name: /undo \+2/i })
+    await user.click(undoBtn)
+
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.classes[0].pointAwards).toHaveLength(0)
+    expect(within(spotlight).queryByRole('button', { name: /undo \+/i })).not.toBeInTheDocument()
+  })
 })
