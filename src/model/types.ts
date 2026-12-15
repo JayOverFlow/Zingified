@@ -29,6 +29,27 @@ export interface RosterToolSlot {
   sort: RosterSortMode
 }
 
+export type PickerSkinId = 'slot' | 'wheel' | 'cards' | 'gacha' | 'race' | 'claw'
+
+export interface PickerToolSlot {
+  defaultSkin: PickerSkinId
+  fairNoRepeat: boolean
+  skipAbsent: boolean
+  skipCountsAsPicked: boolean
+  pickedIds: string[]
+  excludedIds: string[]
+  roundNumber: number
+}
+
+export type AlarmSound = 'bell' | 'arcade' | 'chime'
+
+export interface TimerToolSlot {
+  durationSec: number
+  activityLabel: string
+  alarmSound: AlarmSound
+  finalTicks: boolean
+}
+
 export interface LeaderboardToolSlot {
   termLabel: string
   lastResetAt: string | null
