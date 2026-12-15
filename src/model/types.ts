@@ -101,6 +101,7 @@ export interface PointAward {
   studentId: string
   amount: number
   at: string
+  batchId?: string
 }
 
 export interface Classroom {

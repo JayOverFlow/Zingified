@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Star, UserX } from 'lucide-react'
+import { prefersReducedMotion, shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
   PICKER_SKINS,
   getPickerPoolSnapshot,
@@ -14,6 +15,7 @@ import type {
   Classroom,
   PickerSkinId,
   PickerToolSlot,
+  PointAward,
   Student,
 } from '../model/types'
 import { FairnessPoolRail } from './picker/FairnessPoolRail'
@@ -25,32 +27,18 @@ import { WinnerSpotlightDialog } from './picker/WinnerSpotlightDialog'
 interface NamePickerToolProps {
   activeClass: Classroom
   muted: boolean
+  latestAward: PointAward | null
   onAwardPoints: (studentId: string, amount: number) => void
+  onUndoLastPoint: () => void
   onUpdateSlot: (patch: Partial<PickerToolSlot>) => void
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    target.isContentEditable
-  )
-}
-
-function readReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export function NamePickerTool({
   activeClass,
   muted,
+  latestAward,
   onAwardPoints,
+  onUndoLastPoint,
   onUpdateSlot,
 }: NamePickerToolProps) {
   const [view, setView] = useState<'grid' | 'stage'>('grid')
@@ -61,7 +49,7 @@ export function NamePickerTool({
     null,
   )
   const [history, setHistory] = useState<PickHistoryItem[]>([])
-  const [reducedMotion, setReducedMotion] = useState<boolean>(readReducedMotion)
+  const [reducedMotion, setReducedMotion] = useState<boolean>(prefersReducedMotion)
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -227,29 +215,35 @@ export function NamePickerTool({
     setPhase((prev) => (prev === 'revealed' ? 'idle' : prev))
   }, [])
 
+  const handleSpotlightUndo = useCallback(() => {
+    onUndoLastPoint()
+    if (outcomeRecorded === 'nailed' || outcomeRecorded === 'good') {
+      setOutcomeRecorded(null)
+      if (currentWinner) {
+        setHistory((prev) => {
+          if (prev.length === 0) return prev
+          const [first, ...rest] = prev
+          if (first.studentId !== currentWinner.id) return prev
+          return [{ ...first, outcome: 'pending', pointsAwarded: 0 }, ...rest]
+        })
+      }
+    }
+  }, [onUndoLastPoint, outcomeRecorded, currentWinner])
+
   // Space triggers Spin/Draw (or Pick Next inside Winner Spotlight) when no other <dialog> is open
   useEffect(() => {
     if (view !== 'stage') return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.code !== 'Space' && e.key !== ' ') return
-      if (isEditableTarget(e.target)) return
-      const openDialog = document.querySelector('dialog[open]')
-      if (openDialog && !openDialog.querySelector('[data-picker-spotlight="true"]')) {
+      if (
+        shouldIgnoreSpaceShortcut(e, {
+          allowSelector: '[data-picker-trigger], [data-pick-next]',
+          ignoreDisabledButton: true,
+        })
+      ) {
         return
       }
-      const interactive =
-        e.target instanceof HTMLElement
-          ? e.target.closest('button, a, input, select, textarea, [role="switch"]')
-          : null
-      const isDisabledButton =
-        interactive instanceof HTMLButtonElement && interactive.disabled
-      if (
-        interactive &&
-        !isDisabledButton &&
-        !interactive.hasAttribute('data-picker-trigger') &&
-        !interactive.hasAttribute('data-pick-next')
-      ) {
+      const openDialog = document.querySelector('dialog[open]')
+      if (openDialog && !openDialog.querySelector('[data-picker-spotlight="true"]')) {
         return
       }
       e.preventDefault()
@@ -453,6 +447,8 @@ export function NamePickerTool({
         winner={currentWinner}
         outcomeRecorded={outcomeRecorded}
         skipCountsAsPicked={slot.skipCountsAsPicked}
+        latestAward={latestAward}
+        onUndoLastPoint={handleSpotlightUndo}
         onRecordOutcome={recordOutcome}
         onPickNext={startPick}
         onClose={dismissReveal}

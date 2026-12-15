@@ -80,7 +80,7 @@ export function BackupDialog({
     setStatusMessage(null)
     try {
       const text = await readFileText(file)
-      const result = prepareBackupImport(text)
+      const result = await prepareBackupImport(text)
       if (!result.ok) {
         setImportError(result.message)
         return

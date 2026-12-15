@@ -10,6 +10,7 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react'
+import { shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
   computeStandings,
   formatShortDate,
@@ -209,15 +210,8 @@ export function LeaderboardTool({
   useEffect(() => {
     if (stageOpen) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.code !== 'Space' && e.key !== ' ') return
       if (document.querySelector('dialog[open]')) return
-      if (
-        e.target instanceof HTMLElement &&
-        e.target.closest('button, a, input, select, textarea, [contenteditable]')
-      ) {
-        return
-      }
+      if (shouldIgnoreSpaceShortcut(e)) return
       e.preventDefault()
       onOpenStage()
     }

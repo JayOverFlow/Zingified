@@ -4,10 +4,10 @@ import {
   Award,
   Check,
   HelpCircle,
-  RotateCcw,
   Sparkles,
   X,
 } from 'lucide-react'
+import { shouldIgnoreSpaceShortcut } from '../model/dom'
 import { getStudentStatus } from '../model/classroom'
 import { getHookStepCount } from '../model/hooks'
 import { playHookSound } from '../model/hooksSound'
@@ -165,13 +165,7 @@ export function HookTheaterDialog({
   useEffect(() => {
     if (!hook || playPhase === 'revealed') return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.code !== 'Space' && e.key !== ' ') return
-      if (
-        e.target instanceof HTMLElement &&
-        e.target.closest('button, a, input, select, textarea') &&
-        !e.target.hasAttribute('data-theater-advance')
-      ) {
+      if (shouldIgnoreSpaceShortcut(e, { allowSelector: '[data-theater-advance]' })) {
         return
       }
       e.preventDefault()
@@ -180,16 +174,6 @@ export function HookTheaterDialog({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [hook, playPhase, advancePlay])
-
-  const handleRestart = () => {
-    setStepIdx(0)
-    setPlayPhase('stepping')
-    setEliminatedTiles([])
-    setWyrVotes([0, 0])
-    setAwardedMessage(null)
-    setSelectedGuesserId(null)
-    playHookSound('tap', muted)
-  }
 
   return (
     <NativeDialog
@@ -214,14 +198,6 @@ export function HookTheaterDialog({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleRestart}
-                className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3.5 text-xs font-bold text-[#111111] shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                Restart
-              </button>
               <button
                 type="button"
                 onClick={() => {

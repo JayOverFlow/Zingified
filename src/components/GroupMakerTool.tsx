@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { getLocalDateKey, getStudentStatus } from '../model/classroom'
+import { prefersReducedMotion, shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
   GROUP_NAME_THEMES,
   TEAM_PALETTES,
@@ -125,14 +126,6 @@ interface DealAnimationState {
   total: number
   step: number
   revealedIds: string[]
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
 }
 
 function runWithViewTransition(fn: () => void) {
@@ -319,14 +312,7 @@ export function GroupMakerTool({
         return
       }
 
-      if (e.code !== 'Space' && e.key !== ' ') return
-
-      const target = e.target
-      if (
-        target instanceof HTMLElement &&
-        (target.closest('input, textarea, select, [contenteditable="true"]') ||
-          (target.closest('button, a') && !target.hasAttribute('data-deal-trigger')))
-      ) {
+      if (shouldIgnoreSpaceShortcut(e, { allowSelector: '[data-deal-trigger]' })) {
         return
       }
 

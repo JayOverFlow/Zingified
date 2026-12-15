@@ -323,13 +323,18 @@ describe('<App /> — Leaderboard Tool', () => {
     expect(screen.queryByRole('dialog', { name: /reset period 1 math leaderboard/i })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: /live leaderboard race/i })).toHaveTextContent('10pts')
 
-    // Reopen, enter new Term label, and confirm reset
+    // Reopen, enter new Term label, and complete two-step confirmation
     await user.click(screen.getByRole('button', { name: /reset/i }))
     const dialog2 = screen.getByRole('dialog', { name: /reset period 1 math leaderboard/i })
     const termInput = within(dialog2).getByLabelText(/new term/i)
     await user.clear(termInput)
     await user.type(termInput, 'Spring Term')
     await user.click(within(dialog2).getByRole('button', { name: /reset points to 0/i }))
+
+    // Step 2 stays open with Cancel autofocused and permanent confirmation button
+    expect(screen.getByRole('dialog', { name: /reset period 1 math leaderboard/i })).toBeInTheDocument()
+    expect(within(dialog2).getByRole('button', { name: /^cancel$/i })).toHaveFocus()
+    await user.click(within(dialog2).getByRole('button', { name: /confirm reset points/i }))
 
     expect(screen.queryByRole('dialog', { name: /reset period 1 math leaderboard/i })).not.toBeInTheDocument()
 

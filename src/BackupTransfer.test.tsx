@@ -6,6 +6,36 @@ import App from './App'
 import * as imageStore from './model/imageStore'
 import { CURRENT_SCHEMA_VERSION, STORAGE_KEY, type ZingifiedDocument } from './model/types'
 
+const VALID_WEBP_BASE64 = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA='
+const VALID_WEBP_DATA_URL = `data:image/webp;base64,${VALID_WEBP_BASE64}`
+
+function makeValidWebpBlob(): Blob {
+  const binary = atob(VALID_WEBP_BASE64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: 'image/webp' })
+}
+
+function readBlobBytes(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer().then((buf) => new Uint8Array(buf))
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(new Uint8Array(reader.result))
+      } else {
+        reject(new Error('Failed to read blob bytes'))
+      }
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read blob'))
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
 function readBlobText(blob: Blob): Promise<string> {
   if (typeof blob.text === 'function') return blob.text()
   return new Promise((resolve, reject) => {
@@ -122,7 +152,7 @@ function seedFullDocument(overrides?: Partial<ZingifiedDocument>): ZingifiedDocu
           },
           timer: {
             durationSec: 240,
-            activityLabel: 'Lab Warm-Up',
+            activityLabel: 'Lab Opener',
             alarmSound: 'arcade',
             finalTicks: false,
           },
@@ -251,7 +281,7 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
 
   it('round-trips a Backup across all 6 Tool slots and IndexedDB images after Cancel-autofocused confirmation, sweeping replaced orphans', async () => {
     seedFullDocument()
-    const originalBlob = new Blob(['real-leaf-webp-payload'], { type: 'image/webp' })
+    const originalBlob = makeValidWebpBlob()
     await imageStore.putImageBlob('img-leaf-1', originalBlob)
 
     const downloads = captureDownloads()
@@ -344,7 +374,7 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
         expect(await imageStore.getImageBlob('img-old-orphan')).toBeNull()
         const restoredBlob = await imageStore.getImageBlob('img-leaf-1')
         expect(restoredBlob).not.toBeNull()
-        expect(await readBlobText(restoredBlob!)).toBe('real-leaf-webp-payload')
+        expect(await readBlobBytes(restoredBlob!)).toEqual(await readBlobBytes(originalBlob))
       })
 
       // Verify all 6 Tool slots survived across reload
@@ -354,13 +384,13 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
       expect(persisted.classes[0].toolSlots.roster).toMatchObject({ viewMode: 'rows', absenteesOnly: true, sort: 'points' })
       expect(persisted.classes[0].toolSlots.picker).toMatchObject({ defaultSkin: 'wheel', roundNumber: 3, pickedIds: ['stu-1'] })
       expect(persisted.classes[0].toolSlots.groups).toMatchObject({ mode: 'bySize', nameTheme: 'space' })
-      expect(persisted.classes[0].toolSlots.timer).toMatchObject({ durationSec: 240, activityLabel: 'Lab Warm-Up', alarmSound: 'arcade', finalTicks: false })
+      expect(persisted.classes[0].toolSlots.timer).toMatchObject({ durationSec: 240, activityLabel: 'Lab Opener', alarmSound: 'arcade', finalTicks: false })
       expect(persisted.classes[0].toolSlots.leaderboard).toMatchObject({ termLabel: 'Winter Term' })
       expect(persisted.hooks[0]).toMatchObject({ lessonTitle: 'Photosynthesis', image: { kind: 'upload', imageId: 'img-leaf-1' } })
 
       // Check UI renders restored Timer, Leaderboard, Group Maker, Picker, and Hooks
       await user.click(screen.getByRole('button', { name: /timer/i }))
-      expect(screen.getByText('Lab Warm-Up')).toBeInTheDocument()
+      expect(screen.getByText('Lab Opener')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: /leaderboard/i }))
       expect(screen.getByRole('heading', { name: /winter term — point race/i })).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: /group maker/i }))
@@ -456,6 +486,19 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
     expect(screen.queryByRole('dialog', { name: /replace everything/i })).not.toBeInTheDocument()
     expect(screen.getByText('Safe Student')).toBeInTheDocument()
 
+    // 2b. Valid base64 that is NOT a decodable image (e.g. "AAAA") aborts in Phase 1
+    const corruptBytesBackup = badImgBackup.replace(
+      'data:image/webp;base64,!!!not-base64!!!',
+      'data:image/webp;base64,AAAA',
+    )
+    await user.upload(
+      fileInput,
+      new File([corruptBytesBackup], 'corrupt-img.zingified.json', { type: 'application/json' }),
+    )
+    expect(await within(backupDialog).findByRole('alert')).toHaveTextContent(/decode|image/i)
+    expect(screen.queryByRole('dialog', { name: /replace everything/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Safe Student')).toBeInTheDocument()
+
     // 3. Phase-2 IndexedDB write failure rolls back / sweeps partial blobs & leaves localStorage untouched
     const validTwoImgBackup = JSON.stringify({
       app: 'zingified',
@@ -498,8 +541,8 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
         ],
         settings: { muted: false, lastSelectedClassId: 'cls-new', lastBackupAt: null },
         images: {
-          'new-img-1': 'data:image/webp;base64,b25l',
-          'new-img-2': 'data:image/webp;base64,dHdv',
+          'new-img-1': VALID_WEBP_DATA_URL,
+          'new-img-2': VALID_WEBP_DATA_URL,
         },
       },
     })
@@ -623,6 +666,100 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
     } finally {
       downloads.restore()
     }
+  })
+
+  it('preserves locked Students across Re-Deal after Class file import remaps team IDs', async () => {
+    const classEnvelope = {
+      app: 'zingified',
+      scope: 'class',
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      exportedAt: '2026-12-10T00:00:00.000Z',
+      payload: {
+        class: {
+          id: 'cls-orig',
+          name: 'Locked Group Class',
+          students: [
+            { id: 's1', name: 'Maya Lin', avatar: 'glasses' },
+            { id: 's2', name: 'Leo Park', avatar: 'cap' },
+            { id: 's3', name: 'Samira Ali', avatar: 'curly' },
+            { id: 's4', name: 'Noah Brooks', avatar: 'beanie' },
+          ],
+          attendanceByDate: {},
+          pointAwards: [],
+          toolSlots: {
+            groups: {
+              mode: 'byTeams',
+              teamCount: 2,
+              teamSize: 2,
+              nameTheme: 'space',
+              skipAbsent: true,
+              pickCaptains: false,
+              excludedIds: [],
+              lockedByTeam: { s1: 'team-1' },
+              keepApartPairs: [],
+              teams: [
+                {
+                  id: 'team-1',
+                  name: 'Orbit Crew',
+                  colorIndex: 0,
+                  memberIds: ['s1', 's2'],
+                  captainId: null,
+                  score: 0,
+                },
+                {
+                  id: 'team-2',
+                  name: 'Comet Squad',
+                  colorIndex: 1,
+                  memberIds: ['s3', 's4'],
+                  captainId: null,
+                  score: 0,
+                },
+              ],
+              savedPresets: [],
+            },
+          },
+        },
+      },
+    }
+
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /manage classes/i }))
+    const manager = screen.getByRole('dialog', { name: /manage classes/i })
+    await user.upload(
+      within(manager).getByLabelText(/import class file/i),
+      new File([JSON.stringify(classEnvelope)], 'locked.class.zingified.json', {
+        type: 'application/json',
+      }),
+    )
+    await waitFor(() => {
+      expect(within(manager).getByText('Locked Group Class')).toBeInTheDocument()
+    })
+    await user.click(within(manager).getByRole('button', { name: /^done$/i }))
+
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    const reDealBtn = within(setup).getByRole('button', {
+      name: /re-deal \(keep 1 locked\)/i,
+    })
+
+    for (let i = 0; i < 4; i++) {
+      await user.click(reDealBtn)
+      const skipBtn = within(setup).queryByRole('button', { name: /skip/i })
+      if (skipBtn) await user.click(skipBtn)
+      const cards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+      expect(within(cards[0]).getByText('Maya Lin')).toBeInTheDocument()
+    }
+
+    const persisted = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+    const groups = persisted.classes[0].toolSlots.groups as {
+      teams: { id: string; memberIds: string[] }[]
+      lockedByTeam: Record<string, string>
+    }
+    const newMayaId = persisted.classes[0].students.find((s) => s.name === 'Maya Lin')!.id
+    expect(groups.lockedByTeam[newMayaId]).toBe(groups.teams[0].id)
+    expect(groups.teams[0].memberIds).toContain(newMayaId)
   })
 
   it('migrates older schemaVersion payloads on localStorage load and .zingified.json import, and rejects newer schemaVersion with "Update Zingified to open this file"', async () => {

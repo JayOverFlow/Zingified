@@ -32,12 +32,16 @@ export function TermResetDialog({
   const slot = getLeaderboardToolSlot(activeClass)
   const [nextTerm, setNextTerm] = useState(slot.termLabel)
   const [exportedThisOpen, setExportedThisOpen] = useState(false)
+  const [step, setStep] = useState<1 | 2>(1)
   const cancelRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (open) {
       setNextTerm(slot.termLabel)
       setExportedThisOpen(false)
+      setStep(1)
+    } else {
+      setStep(1)
     }
   }, [open, slot.termLabel])
 
@@ -45,7 +49,7 @@ export function TermResetDialog({
     if (open) {
       cancelRef.current?.focus()
     }
-  }, [open])
+  }, [open, step])
 
   const leader = standings[0]
 
@@ -65,6 +69,7 @@ export function TermResetDialog({
       open={open}
       onClose={onClose}
       labelledBy="reset-board-title"
+      lightDismiss={false}
       className="w-full max-w-lg"
     >
       <div className="rounded-xl border-[3px] border-[#111111] bg-white shadow-[8px_8px_0_#111111]">
@@ -96,7 +101,16 @@ export function TermResetDialog({
           </button>
         </div>
 
-        <div className="space-y-4 p-5">
+          <div className="space-y-4 p-5">
+          {step === 2 ? (
+            <div className="rounded-lg border-2 border-[#111111] bg-[#FEF2F2] p-4 text-sm font-bold text-[#DC2626]">
+              Permanently clear all {totalClassPoints} Points ({activeClass.pointAwards.length}{' '}
+              award {activeClass.pointAwards.length === 1 ? 'entry' : 'entries'}) for{' '}
+              {activeClass.name} and start &ldquo;{nextTerm.trim() || slot.termLabel}&rdquo;?
+              This cannot be undone.
+            </div>
+          ) : (
+            <>
           <div className="grid grid-cols-3 gap-2.5 rounded-lg border-2 border-[#111111] bg-[#F7F5EE] p-3 text-center">
             <div>
               <div className="font-mono-num text-2xl font-extrabold text-[#111111]">
@@ -180,6 +194,8 @@ export function TermResetDialog({
               className="min-h-11 w-full rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-2 text-sm font-semibold text-[#111111]"
             />
           </div>
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3 border-t-[3px] border-[#111111] bg-[#F7F5EE] px-5 py-3.5">
@@ -192,14 +208,27 @@ export function TermResetDialog({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#DC2626] px-4 text-sm font-bold text-white shadow-[3px_3px_0_#111111] hover:bg-[#B91C1C] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>Reset Points to 0</span>
-          </button>
+          {step === 1 ? (
+            <button
+              key="reset-step-1"
+              type="button"
+              onClick={() => setStep(2)}
+              className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#DC2626] px-4 text-sm font-bold text-white shadow-[3px_3px_0_#111111] hover:bg-[#B91C1C] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Reset Points to 0</span>
+            </button>
+          ) : (
+            <button
+              key="reset-step-2"
+              type="button"
+              onClick={handleConfirm}
+              className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#DC2626] px-4 text-sm font-bold text-white shadow-[3px_3px_0_#111111] hover:bg-[#B91C1C] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              <span>Confirm Reset Points</span>
+            </button>
+          )}
         </div>
       </div>
     </NativeDialog>

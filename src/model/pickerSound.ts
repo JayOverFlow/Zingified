@@ -1,3 +1,5 @@
+import { playNotes } from './sound'
+
 export type PickerSoundEffect =
   | 'tap'
   | 'tick'
@@ -11,105 +13,63 @@ export type PickerSoundEffect =
   | 'undo'
   | 'reset'
 
-let cachedCtor: typeof AudioContext | null = null
-let cachedCtx: AudioContext | null = null
-
-function getCtx(): AudioContext | null {
-  if (typeof window === 'undefined') return null
-  const Ctor =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext
-  if (!Ctor) return null
-  if (!cachedCtx || cachedCtor !== Ctor) {
-    cachedCtor = Ctor
-    cachedCtx = new Ctor()
-  }
-  if (cachedCtx.state === 'suspended') {
-    cachedCtx.resume().catch(() => {})
-  }
-  return cachedCtx
-}
-
 export function playPickerSound(
   effect: PickerSoundEffect,
   muted: boolean,
   pitchOffset = 0,
 ): void {
   if (muted) return
-  try {
-    const ctx = getCtx()
-    if (!ctx) return
-    const now = ctx.currentTime
-
-    const beep = (
-      freq: number,
-      duration: number,
-      type: OscillatorType = 'triangle',
-      gainVal = 0.1,
-      delay = 0,
-      endFreq?: number,
-    ) => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = type
-      osc.frequency.setValueAtTime(freq, now + delay)
-      if (endFreq) {
-        osc.frequency.exponentialRampToValueAtTime(endFreq, now + delay + duration)
-      }
-      gain.gain.setValueAtTime(0.0001, now + delay)
-      gain.gain.linearRampToValueAtTime(gainVal, now + delay + 0.01)
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration)
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      osc.start(now + delay)
-      osc.stop(now + delay + duration + 0.02)
-    }
-
-    switch (effect) {
-      case 'tap':
-        beep(440, 0.05, 'triangle', 0.06)
-        break
-      case 'tick':
-        beep(580 + pitchOffset * 28, 0.035, 'square', 0.045)
-        break
-      case 'clunk':
-        beep(220 + pitchOffset * 40, 0.11, 'triangle', 0.13, 0, 110)
-        break
-      case 'lever':
-        beep(260, 0.14, 'sawtooth', 0.08, 0, 140)
-        beep(380, 0.09, 'triangle', 0.09, 0.12, 520)
-        break
-      case 'crank':
-        beep(340, 0.05, 'square', 0.05, 0)
-        beep(390, 0.05, 'square', 0.05, 0.08)
-        beep(440, 0.05, 'square', 0.05, 0.16)
-        break
-      case 'grab':
-        beep(300, 0.08, 'square', 0.08, 0, 180)
-        beep(480, 0.09, 'triangle', 0.09, 0.07)
-        break
-      case 'flip':
-        beep(420, 0.09, 'triangle', 0.09, 0, 680)
-        break
-      case 'reveal':
-        beep(523.25, 0.12, 'triangle', 0.12, 0)
-        beep(659.25, 0.12, 'triangle', 0.12, 0.09)
-        beep(783.99, 0.14, 'triangle', 0.13, 0.18)
-        beep(1046.5, 0.28, 'triangle', 0.14, 0.27)
-        break
-      case 'skip':
-        beep(330, 0.08, 'sine', 0.07, 0, 260)
-        break
-      case 'undo':
-        beep(420, 0.11, 'sine', 0.08, 0, 290)
-        break
-      case 'reset':
-        beep(392, 0.08, 'triangle', 0.09, 0)
-        beep(523.25, 0.14, 'triangle', 0.09, 0.07)
-        break
-    }
-  } catch {
-    // Ignore autoplay errors
+  switch (effect) {
+    case 'tap':
+      playNotes([[440, 0.05, 0, 'triangle', 0.06]])
+      break
+    case 'tick':
+      playNotes([[580 + pitchOffset * 28, 0.035, 0, 'square', 0.045]])
+      break
+    case 'clunk':
+      playNotes([[220 + pitchOffset * 40, 0.11, 0, 'triangle', 0.13, 110]])
+      break
+    case 'lever':
+      playNotes([
+        [260, 0.14, 0, 'sawtooth', 0.08, 140],
+        [380, 0.09, 0.12, 'triangle', 0.09, 520],
+      ])
+      break
+    case 'crank':
+      playNotes([
+        [340, 0.05, 0, 'square', 0.05],
+        [390, 0.05, 0.08, 'square', 0.05],
+        [440, 0.05, 0.16, 'square', 0.05],
+      ])
+      break
+    case 'grab':
+      playNotes([
+        [300, 0.08, 0, 'square', 0.08, 180],
+        [480, 0.09, 0.07, 'triangle', 0.09],
+      ])
+      break
+    case 'flip':
+      playNotes([[420, 0.09, 0, 'triangle', 0.09, 680]])
+      break
+    case 'reveal':
+      playNotes([
+        [523.25, 0.12, 0, 'triangle', 0.12],
+        [659.25, 0.12, 0.09, 'triangle', 0.12],
+        [783.99, 0.14, 0.18, 'triangle', 0.13],
+        [1046.5, 0.28, 0.27, 'triangle', 0.14],
+      ])
+      break
+    case 'skip':
+      playNotes([[330, 0.08, 0, 'sine', 0.07, 260]])
+      break
+    case 'undo':
+      playNotes([[420, 0.11, 0, 'sine', 0.08, 290]])
+      break
+    case 'reset':
+      playNotes([
+        [392, 0.08, 0, 'triangle', 0.09],
+        [523.25, 0.14, 0.07, 'triangle', 0.09],
+      ])
+      break
   }
 }

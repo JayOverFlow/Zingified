@@ -62,6 +62,7 @@ import {
   requestPersistentStorage,
   type PreparedBackupImport,
 } from './model/transfer'
+import { isEditableTarget } from './model/dom'
 import { updateTimerToolSlot, useGlobalTimer } from './model/timer'
 import { AppShell } from './components/AppShell'
 import { BackupDialog, StorageQuotaDialog } from './components/BackupDialog'
@@ -84,12 +85,6 @@ import {
 } from './components/GroupMakerTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
 import { TimerHeaderActions, TimerTool } from './components/TimerTool'
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable
-}
 
 export default function App() {
   const [doc, setDoc] = useState<ZingifiedDocument>(() => loadDocument())
@@ -312,8 +307,12 @@ export default function App() {
     )
     if (validIds.length === 0) return
     const at = new Date().toISOString()
+    const batchId = validIds.length > 1 ? createId('batch') : undefined
     updateClassById(activeClass.id, (c) =>
-      validIds.reduce((acc, sid) => appendPointAward(acc, sid, amount, at), c),
+      validIds.reduce(
+        (acc, sid) => appendPointAward(acc, sid, amount, at, batchId),
+        c,
+      ),
     )
     playPointChime(amount, doc.settings.muted)
     const singleStudent =
@@ -653,7 +652,9 @@ export default function App() {
           <NamePickerTool
             activeClass={activeClass}
             muted={doc.settings.muted}
+            latestAward={latestAward}
             onAwardPoints={awardPoints}
+            onUndoLastPoint={undoLastPoint}
             onUpdateSlot={updatePickerSlot}
           />
         ) : activeTool === 'leaderboard' ? (

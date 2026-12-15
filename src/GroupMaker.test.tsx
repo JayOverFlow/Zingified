@@ -809,4 +809,37 @@ describe('<App /> — Group Maker', () => {
     const afterSlot = afterDoc.classes[0].toolSlots.groups as { excludedIds: string[] }
     expect(afterSlot.excludedIds).toEqual([])
   })
+
+  it('reverts all awarded team members Points when clicking Undo after Crown Final Winner', async () => {
+    const user = userEvent.setup()
+    seedClass(makeStudents(4))
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.selectOptions(within(setup).getByLabelText(/names/i), 'classic')
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    await user.click(within(setup).getByRole('button', { name: /skip/i }))
+
+    const cards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+    await user.click(within(cards[0]).getByRole('button', { name: /crown final winner/i }))
+    const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: /\+2\s*each/i }))
+
+    const toast = screen.getByRole('region', { name: /point notifications/i })
+    expect(within(toast).getByText(/\+2 · Team 1 \(2 Students\)/i)).toBeInTheDocument()
+
+    const beforeUndo = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+    expect(beforeUndo.classes[0].pointAwards).toHaveLength(2)
+
+    await user.click(within(toast).getByRole('button', { name: /^undo$/i }))
+
+    const afterUndo = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+    expect(afterUndo.classes[0].pointAwards).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: /roster & attendance/i }))
+    expect(screen.getAllByText('0 pts')).toHaveLength(4)
+  })
 })
