@@ -29,6 +29,11 @@ export interface RosterToolSlot {
   sort: RosterSortMode
 }
 
+export interface LeaderboardToolSlot {
+  termLabel: string
+  lastResetAt: string | null
+}
+
 export interface Student {
   id: string
   name: string

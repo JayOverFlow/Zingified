@@ -12,6 +12,8 @@ import {
   undoLastPointAward,
   updateRosterToolSlot,
 } from './model/classroom'
+import { playLeaderboardReset } from './model/leaderboardSound'
+import { resetLeaderboardClass } from './model/leaderboard'
 import { playPointChime } from './model/sound'
 import {
   createId,
@@ -36,6 +38,10 @@ import {
 } from './components/CelebrationToast'
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
+import {
+  LeaderboardHeaderActions,
+  LeaderboardTool,
+} from './components/LeaderboardTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
 import { ToolIcon } from './components/ToolIcon'
 
@@ -49,6 +55,8 @@ export default function App() {
   const [doc, setDoc] = useState<ZingifiedDocument>(() => loadDocument())
   const [activeTool, setActiveTool] = useState<ToolId>('roster')
   const [manageRosterMode, setManageRosterMode] = useState(false)
+  const [projectorFocus, setProjectorFocus] = useState(false)
+  const [stageOpen, setStageOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
@@ -99,7 +107,14 @@ export default function App() {
 
   useEffect(() => {
     setCelebrationToast(null)
+    setStageOpen(false)
   }, [activeClass?.id])
+
+  useEffect(() => {
+    if (activeTool !== 'leaderboard') {
+      setStageOpen(false)
+    }
+  }, [activeTool])
 
   useEffect(() => {
     if (!celebrationToast) return
@@ -249,6 +264,13 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
   }
 
+  const resetLeaderboard = (nextTermLabel: string) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => resetLeaderboardClass(c, nextTermLabel))
+    setCelebrationToast(null)
+    playLeaderboardReset(doc.settings.muted)
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -289,10 +311,16 @@ export default function App() {
                 </button>
               )}
             </>
+          ) : activeTool === 'leaderboard' && activeClass ? (
+            <LeaderboardHeaderActions
+              projectorFocus={projectorFocus}
+              onOpenStage={() => setStageOpen(true)}
+              onToggleProjectorFocus={() => setProjectorFocus((v) => !v)}
+            />
           ) : undefined
         }
       >
-        {activeTool !== 'roster' ? (
+        {activeTool !== 'roster' && activeTool !== 'leaderboard' ? (
           <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-start gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
@@ -340,6 +368,20 @@ export default function App() {
               Create First Class
             </button>
           </section>
+        ) : activeTool === 'leaderboard' ? (
+          <LeaderboardTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            projectorFocus={projectorFocus}
+            stageOpen={stageOpen}
+            onOpenStage={() => setStageOpen(true)}
+            onCloseStage={() => setStageOpen(false)}
+            latestAward={latestAward}
+            lastBackupAt={doc.settings.lastBackupAt}
+            onAwardPoints={awardPoints}
+            onUndoLastPoint={undoLastPoint}
+            onResetLeaderboard={resetLeaderboard}
+          />
         ) : (
           <RosterTool
             activeClass={activeClass}
