@@ -97,7 +97,19 @@ export interface AppSettings {
   lastBackupAt: string | null
 }
 
-export type HookFormat = 'emoji-rebus' | 'clue-drop' | 'odd-wyr'
+export type HookFormat = 'mystery-zoom' | 'emoji-rebus' | 'clue-drop' | 'odd-wyr'
+
+export type BuiltInSceneId =
+  | 'water-cycle'
+  | 'volcano'
+  | 'solar-system'
+  | 'fraction-pizza'
+
+export type MysteryZoomImageSource =
+  | { kind: 'scene'; sceneId: BuiltInSceneId }
+  | { kind: 'upload'; imageId: string }
+
+export type MysteryZoomMode = 'both' | 'zoom' | 'pixelate'
 
 export type HookSubject =
   | 'Science'
@@ -116,6 +128,15 @@ export interface HookBase {
   revealSubtext: string
   createdAt: string
   timesPlayed: number
+}
+
+export interface MysteryZoomHook extends HookBase {
+  format: 'mystery-zoom'
+  image: MysteryZoomImageSource
+  zoomMode: MysteryZoomMode
+  focalX: number
+  focalY: number
+  steps: number
 }
 
 export interface EmojiRebusHook extends HookBase {
@@ -139,9 +160,10 @@ export interface OddWyrHook extends HookBase {
   whyNote: string
 }
 
-export type HookRecord = EmojiRebusHook | ClueDropHook | OddWyrHook
+export type HookRecord = MysteryZoomHook | EmojiRebusHook | ClueDropHook | OddWyrHook
 
 export type HookDraft =
+  | Omit<MysteryZoomHook, 'id' | 'createdAt' | 'timesPlayed'>
   | Omit<EmojiRebusHook, 'id' | 'createdAt' | 'timesPlayed'>
   | Omit<ClueDropHook, 'id' | 'createdAt' | 'timesPlayed'>
   | Omit<OddWyrHook, 'id' | 'createdAt' | 'timesPlayed'>
