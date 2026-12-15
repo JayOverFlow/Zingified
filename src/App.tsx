@@ -12,6 +12,23 @@ import {
   undoLastPointAward,
   updateRosterToolSlot,
 } from './model/classroom'
+import {
+  duplicateHookRecord,
+  getHookUploadImageId,
+  getReferencedImageIds,
+  IMAGE_STORAGE_FULL_MESSAGE,
+} from './model/hooks'
+import {
+  cloneImageBlob,
+  createImageId,
+  deleteImageBlob,
+  putImageBlob,
+  sweepOrphanedImageBlobs,
+} from './model/imageStore'
+import { updatePickerToolSlot } from './model/picker'
+import { playLeaderboardReset } from './model/leaderboardSound'
+import { resetLeaderboardClass } from './model/leaderboard'
+import { updateGroupMakerToolSlot } from './model/groups'
 import { playPointChime } from './model/sound'
 import {
   createId,
@@ -19,41 +36,83 @@ import {
   parseDocumentString,
   saveDocument,
 } from './model/storage'
-import { TOOLS } from './model/tools'
 import {
   STORAGE_KEY,
   type AttendanceStatus,
   type AvatarId,
   type Classroom,
+  type GroupMakerToolSlot,
+  type HookDraft,
+  type HookRecord,
+  type PickerToolSlot,
   type RosterToolSlot,
+  type TimerToolSlot,
   type ToolId,
   type ZingifiedDocument,
 } from './model/types'
+import {
+  buildBackupEnvelope,
+  buildClassFileEnvelope,
+  commitBackupImport,
+  downloadZingifiedFile,
+  getBackupFilename,
+  getBackupOverdueDays,
+  getClassFilename,
+  importClassFile,
+  requestPersistentStorage,
+  type PreparedBackupImport,
+} from './model/transfer'
+import { isEditableTarget } from './model/dom'
+import { updateTimerToolSlot, useGlobalTimer } from './model/timer'
 import { AppShell } from './components/AppShell'
+import { BackupDialog, StorageQuotaDialog } from './components/BackupDialog'
 import {
   CelebrationToast,
   type CelebrationToastData,
 } from './components/CelebrationToast'
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
+import { HooksTool } from './components/HooksTool'
+import { MiniTimerPill } from './components/MiniTimerPill'
+import { NamePickerTool } from './components/NamePickerTool'
+import {
+  LeaderboardHeaderActions,
+  LeaderboardTool,
+} from './components/LeaderboardTool'
+import {
+  GroupMakerHeaderActions,
+  GroupMakerTool,
+} from './components/GroupMakerTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
-import { ToolIcon } from './components/ToolIcon'
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable
-}
+import { TimerHeaderActions, TimerTool } from './components/TimerTool'
 
 export default function App() {
   const [doc, setDoc] = useState<ZingifiedDocument>(() => loadDocument())
   const [activeTool, setActiveTool] = useState<ToolId>('roster')
   const [manageRosterMode, setManageRosterMode] = useState(false)
+  const [projectorFocus, setProjectorFocus] = useState(false)
+  const [stageOpen, setStageOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [savedOpen, setSavedOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [quotaDialogDismissed, setQuotaDialogDismissed] = useState(false)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
+  const [backupDialogOpen, setBackupDialogOpen] = useState(false)
+  const [hooksWizardKey, setHooksWizardKey] = useState(0)
+  const [imageStorageWarning, setImageStorageWarning] = useState<string | null>(
+    null,
+  )
+  const [timerSettingsOpen, setTimerSettingsOpen] = useState(false)
   const [celebrationToast, setCelebrationToast] =
     useState<CelebrationToastData | null>(null)
+
+  // Sweep unreferenced IndexedDB image Blobs and request persistent storage on startup
+  useEffect(() => {
+    void sweepOrphanedImageBlobs(getReferencedImageIds(doc.hooks))
+    void requestPersistentStorage()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Cross-tab localStorage sync
   useEffect(() => {
@@ -70,7 +129,13 @@ export default function App() {
     setDoc((prev) => {
       const next = updater(prev)
       const result = saveDocument(next)
-      setSaveError(result.ok ? null : result.message)
+      if (result.ok) {
+        setSaveError(null)
+        setQuotaDialogDismissed(false)
+      } else {
+        setSaveError(result.message)
+        setQuotaDialogDismissed(false)
+      }
       return next
     })
   }
@@ -99,7 +164,20 @@ export default function App() {
 
   useEffect(() => {
     setCelebrationToast(null)
+    setStageOpen(false)
+    setRulesOpen(false)
+    setSavedOpen(false)
   }, [activeClass?.id])
+
+  useEffect(() => {
+    if (activeTool !== 'leaderboard') {
+      setStageOpen(false)
+    }
+    if (activeTool !== 'groups') {
+      setRulesOpen(false)
+      setSavedOpen(false)
+    }
+  }, [activeTool])
 
   useEffect(() => {
     if (!celebrationToast) return
@@ -109,7 +187,6 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [celebrationToast])
 
-  const activeToolDef = TOOLS.find((t) => t.id === activeTool) ?? TOOLS[0]
   const latestAward = getLatestPointAward(activeClass)
 
   const updateClassById = (
@@ -219,6 +296,37 @@ export default function App() {
     })
   }
 
+  const awardTeamPoints = (
+    teamName: string,
+    studentIds: string[],
+    amount: number,
+  ) => {
+    if (!activeClass || !Number.isFinite(amount) || amount <= 0) return
+    const validIds = studentIds.filter((sid) =>
+      activeClass.students.some((s) => s.id === sid),
+    )
+    if (validIds.length === 0) return
+    const at = new Date().toISOString()
+    const batchId = validIds.length > 1 ? createId('batch') : undefined
+    updateClassById(activeClass.id, (c) =>
+      validIds.reduce(
+        (acc, sid) => appendPointAward(acc, sid, amount, at, batchId),
+        c,
+      ),
+    )
+    playPointChime(amount, doc.settings.muted)
+    const singleStudent =
+      validIds.length === 1
+        ? activeClass.students.find((s) => s.id === validIds[0])
+        : null
+    setCelebrationToast({
+      studentName: singleStudent
+        ? singleStudent.name
+        : `${teamName} (${validIds.length} Students)`,
+      amount,
+    })
+  }
+
   const undoLastPoint = () => {
     if (!activeClass || !getLatestPointAward(activeClass)) return
     updateClassById(activeClass.id, undoLastPointAward)
@@ -249,6 +357,175 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
   }
 
+  const saveHook = async (
+    draft: HookDraft,
+    editingId: string | null,
+    pendingBlob: Blob | null,
+  ): Promise<HookRecord | null> => {
+    const existing = editingId
+      ? (doc.hooks.find((h) => h.id === editingId) ?? null)
+      : null
+    const oldImageId = getHookUploadImageId(existing)
+
+    let nextDraft = draft
+    if (pendingBlob && draft.format === 'mystery-zoom') {
+      const newImageId = createImageId()
+      try {
+        await putImageBlob(newImageId, pendingBlob)
+      } catch {
+        setImageStorageWarning(IMAGE_STORAGE_FULL_MESSAGE)
+        return null
+      }
+      nextDraft = { ...draft, image: { kind: 'upload', imageId: newImageId } }
+    }
+
+    const saved: HookRecord = {
+      ...nextDraft,
+      id: existing ? existing.id : createId('hook'),
+      createdAt: existing ? existing.createdAt : new Date().toISOString(),
+      timesPlayed: existing ? existing.timesPlayed : 0,
+    } as HookRecord
+
+    updateDoc((prev) => ({
+      ...prev,
+      hooks: existing
+        ? prev.hooks.map((h) => (h.id === saved.id ? saved : h))
+        : [saved, ...prev.hooks],
+    }))
+
+    const newImageId = getHookUploadImageId(saved)
+    if (oldImageId && oldImageId !== newImageId) {
+      void deleteImageBlob(oldImageId)
+    }
+
+    return saved
+  }
+
+  const duplicateHook = async (hookId: string): Promise<void> => {
+    const source = doc.hooks.find((h) => h.id === hookId)
+    if (!source) return
+
+    let copy = duplicateHookRecord(source, createId('hook'))
+    const sourceImageId = getHookUploadImageId(source)
+    if (sourceImageId) {
+      try {
+        const { imageId } = await cloneImageBlob(sourceImageId)
+        copy = { ...copy, image: { kind: 'upload', imageId } } as HookRecord
+      } catch {
+        setImageStorageWarning(IMAGE_STORAGE_FULL_MESSAGE)
+        return
+      }
+    }
+
+    updateDoc((prev) => {
+      const idx = prev.hooks.findIndex((h) => h.id === hookId)
+      if (idx === -1) return prev
+      const next = [...prev.hooks]
+      next.splice(idx + 1, 0, copy)
+      return { ...prev, hooks: next }
+    })
+  }
+
+  const deleteHook = (hookId: string) => {
+    const target = doc.hooks.find((h) => h.id === hookId)
+    const oldImageId = getHookUploadImageId(target ?? null)
+    updateDoc((prev) => ({
+      ...prev,
+      hooks: prev.hooks.filter((h) => h.id !== hookId),
+    }))
+    if (oldImageId) {
+      void deleteImageBlob(oldImageId)
+    }
+  }
+
+  const markHookPlayed = (hookId: string) => {
+    updateDoc((prev) => ({
+      ...prev,
+      hooks: prev.hooks.map((h) =>
+        h.id === hookId ? { ...h, timesPlayed: h.timesPlayed + 1 } : h,
+      ),
+    }))
+  }
+
+  const updatePickerSlot = (patch: Partial<PickerToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updatePickerToolSlot(c, patch))
+  }
+
+  const updateTimerSlot = (patch: Partial<TimerToolSlot>) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updateTimerToolSlot(c, patch))
+  }
+
+  const timer = useGlobalTimer({
+    activeClass,
+    activeTool,
+    muted: doc.settings.muted,
+    onUpdateSlot: updateTimerSlot,
+  })
+
+  const resetLeaderboard = (nextTermLabel: string) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => resetLeaderboardClass(c, nextTermLabel))
+    setCelebrationToast(null)
+    playLeaderboardReset(doc.settings.muted)
+  }
+
+  const updateGroupSlot = (
+    updater: (slot: GroupMakerToolSlot) => GroupMakerToolSlot,
+  ) => {
+    if (!activeClass) return
+    updateClassById(activeClass.id, (c) => updateGroupMakerToolSlot(c, updater))
+  }
+
+  const handleExportBackup = async () => {
+    const now = new Date()
+    const nowIso = now.toISOString()
+    const envelope = await buildBackupEnvelope(doc, nowIso)
+    downloadZingifiedFile(getBackupFilename(now), envelope)
+    updateDoc((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        lastBackupAt: nowIso,
+      },
+    }))
+  }
+
+  const handleImportBackup = async (
+    prepared: PreparedBackupImport,
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    const res = await commitBackupImport(prepared, doc.hooks)
+    if (!res.ok) return res
+    setDoc(res.doc)
+    setSaveError(null)
+    setCelebrationToast(null)
+    return { ok: true }
+  }
+
+  const handleExportClassFile = (cls: Classroom) => {
+    const envelope = buildClassFileEnvelope(cls)
+    downloadZingifiedFile(getClassFilename(cls.name), envelope)
+  }
+
+  const handleImportClassFile = (
+    rawJson: string,
+  ): { ok: true; className: string } | { ok: false; message: string } => {
+    const res = importClassFile(rawJson, doc.classes)
+    if (!res.ok) return res
+    updateDoc((prev) => ({
+      ...prev,
+      classes: [...prev.classes, res.classroom],
+      settings: {
+        ...prev.settings,
+        lastSelectedClassId: res.classroom.id,
+      },
+    }))
+    return { ok: true, className: res.classroom.name }
+  }
+
+  const backupNudgeDays = getBackupOverdueDays(doc.settings.lastBackupAt)
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -263,6 +540,11 @@ export default function App() {
           }))
         }
         onOpenClassManager={() => setClassManagerOpen(true)}
+        onOpenBackup={() => setBackupDialogOpen(true)}
+        backupNudgeDays={backupNudgeDays}
+        onQuickExportBackup={() => {
+          void handleExportBackup()
+        }}
         muted={doc.settings.muted}
         onToggleMute={() =>
           updateDoc((prev) => ({
@@ -270,14 +552,16 @@ export default function App() {
             settings: { ...prev.settings, muted: !prev.settings.muted },
           }))
         }
-        saveError={saveError}
+        saveError={quotaDialogDismissed ? saveError : null}
         headerExtra={
-          activeTool === 'roster' && activeClass ? (
+          (activeTool === 'roster' || activeTool === 'picker') && activeClass ? (
             <>
-              <RosterModeToggle
-                manageMode={manageRosterMode}
-                onChangeManageMode={setManageRosterMode}
-              />
+              {activeTool === 'roster' && (
+                <RosterModeToggle
+                  manageMode={manageRosterMode}
+                  onChangeManageMode={setManageRosterMode}
+                />
+              )}
               {latestAward && (
                 <button
                   type="button"
@@ -285,37 +569,61 @@ export default function App() {
                   className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                 >
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  Undo +1
+                  Undo +{latestAward.amount}
                 </button>
               )}
             </>
+          ) : activeTool === 'hooks' ? (
+            <button
+              type="button"
+              onClick={() => setHooksWizardKey((k) => k + 1)}
+              className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#111111] px-4 text-sm font-bold text-[#60A5FA] shadow-[3px_3px_0_#FFFFFF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New Hook
+            </button>
+          ) : activeTool === 'timer' ? (
+            <TimerHeaderActions
+              projectorFocus={timer.projectorFocus}
+              onToggleProjectorFocus={timer.toggleProjectorFocus}
+              onOpenSettings={() => setTimerSettingsOpen(true)}
+            />
+          ) : activeTool === 'leaderboard' && activeClass ? (
+            <LeaderboardHeaderActions
+              projectorFocus={projectorFocus}
+              onOpenStage={() => setStageOpen(true)}
+              onToggleProjectorFocus={() => setProjectorFocus((v) => !v)}
+            />
+          ) : activeTool === 'groups' && activeClass ? (
+            <GroupMakerHeaderActions
+              activeClass={activeClass}
+              onOpenSaved={() => setSavedOpen(true)}
+              onOpenRules={() => setRulesOpen(true)}
+            />
           ) : undefined
         }
       >
-        {activeTool !== 'roster' ? (
-          <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
-            <div className="flex items-start gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
-                <ToolIcon id={activeTool} className="h-7 w-7" />
-              </div>
-              <div>
-                <span className="inline-block rounded border-2 border-[#111111] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-bold uppercase">
-                  Coming Soon
-                </span>
-                <h2 className="mt-2 text-2xl font-bold">{activeToolDef.label}</h2>
-                <p className="mt-1 text-base text-neutral-700">
-                  {activeToolDef.description}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTool('roster')}
-                  className="tactile-press mt-5 inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-                >
-                  Back to Roster &amp; Attendance
-                </button>
-              </div>
-            </div>
-          </section>
+        {activeTool === 'hooks' ? (
+          <HooksTool
+            hooks={doc.hooks}
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            wizardRequestKey={hooksWizardKey}
+            imageStorageWarning={imageStorageWarning}
+            onDismissStorageWarning={() => setImageStorageWarning(null)}
+            onSaveHook={saveHook}
+            onDuplicateHook={duplicateHook}
+            onDeleteHook={deleteHook}
+            onMarkPlayed={markHookPlayed}
+            onAwardPoints={awardPoints}
+          />
+        ) : activeTool === 'timer' ? (
+          <TimerTool
+            timer={timer}
+            settingsOpen={timerSettingsOpen}
+            onOpenSettings={() => setTimerSettingsOpen(true)}
+            onCloseSettings={() => setTimerSettingsOpen(false)}
+          />
         ) : !activeClass ? (
           <section className="mx-auto max-w-2xl rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-center gap-3">
@@ -340,6 +648,41 @@ export default function App() {
               Create First Class
             </button>
           </section>
+        ) : activeTool === 'picker' ? (
+          <NamePickerTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            latestAward={latestAward}
+            onAwardPoints={awardPoints}
+            onUndoLastPoint={undoLastPoint}
+            onUpdateSlot={updatePickerSlot}
+          />
+        ) : activeTool === 'leaderboard' ? (
+          <LeaderboardTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            projectorFocus={projectorFocus}
+            stageOpen={stageOpen}
+            onOpenStage={() => setStageOpen(true)}
+            onCloseStage={() => setStageOpen(false)}
+            latestAward={latestAward}
+            lastBackupAt={doc.settings.lastBackupAt}
+            onAwardPoints={awardPoints}
+            onUndoLastPoint={undoLastPoint}
+            onResetLeaderboard={resetLeaderboard}
+            onExportBackup={handleExportBackup}
+          />
+        ) : activeTool === 'groups' ? (
+          <GroupMakerTool
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            rulesOpen={rulesOpen}
+            savedOpen={savedOpen}
+            onCloseRules={() => setRulesOpen(false)}
+            onCloseSaved={() => setSavedOpen(false)}
+            onUpdateSlot={updateGroupSlot}
+            onAwardTeamPoints={awardTeamPoints}
+          />
         ) : (
           <RosterTool
             activeClass={activeClass}
@@ -377,6 +720,25 @@ export default function App() {
         onCreateClass={createClass}
         onRenameClass={renameClass}
         onDeleteClass={deleteClass}
+        onExportClassFile={handleExportClassFile}
+        onImportClassFile={handleImportClassFile}
+      />
+
+      <BackupDialog
+        open={backupDialogOpen}
+        onClose={() => setBackupDialogOpen(false)}
+        classCount={doc.classes.length}
+        hookCount={doc.hooks.length}
+        lastBackupAt={doc.settings.lastBackupAt}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
+      />
+
+      <StorageQuotaDialog
+        open={Boolean(saveError) && !quotaDialogDismissed}
+        message={saveError ?? ''}
+        onDismiss={() => setQuotaDialogDismissed(true)}
+        onExportBackup={handleExportBackup}
       />
 
       <CelebrationToast
@@ -384,6 +746,8 @@ export default function App() {
         onUndo={undoLastPoint}
         onClose={() => setCelebrationToast(null)}
       />
+
+      <MiniTimerPill timer={timer} onOpenTimer={() => setActiveTool('timer')} />
     </MotionConfig>
   )
 }

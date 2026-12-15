@@ -1,5 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Download,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { readFileText } from '../model/transfer'
 import type { Classroom } from '../model/types'
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog'
 import { DialogFrame, NativeDialog } from './NativeDialog'
@@ -13,6 +23,10 @@ interface ClassManagerDialogProps {
   onCreateClass: (name: string) => string | null
   onRenameClass: (classId: string, name: string) => string | null
   onDeleteClass: (classId: string) => void
+  onExportClassFile?: (cls: Classroom) => void
+  onImportClassFile?: (
+    rawJson: string,
+  ) => { ok: true; className: string } | { ok: false; message: string }
 }
 
 export function ClassManagerDialog({
@@ -24,6 +38,8 @@ export function ClassManagerDialog({
   onCreateClass,
   onRenameClass,
   onDeleteClass,
+  onExportClassFile,
+  onImportClassFile,
 }: ClassManagerDialogProps) {
   const [newName, setNewName] = useState('')
   const [createError, setCreateError] = useState<string | null>(null)
@@ -31,6 +47,8 @@ export function ClassManagerDialog({
   const [editName, setEditName] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Classroom | null>(null)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [importSuccess, setImportSuccess] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -40,8 +58,29 @@ export function ClassManagerDialog({
       setEditName('')
       setEditError(null)
       setDeleteTarget(null)
+      setImportError(null)
+      setImportSuccess(null)
     }
   }, [open])
+
+  const handleImportClassFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !onImportClassFile) return
+    setImportError(null)
+    setImportSuccess(null)
+    try {
+      const text = await readFileText(file)
+      const res = onImportClassFile(text)
+      if (!res.ok) {
+        setImportError(res.message)
+      } else {
+        setImportSuccess(`Added Class "${res.className}".`)
+      }
+    } catch {
+      setImportError('Could not read the selected Class file.')
+    }
+  }
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault()
@@ -195,7 +234,18 @@ export function ClassManagerDialog({
                             ({cls.students.length} Students)
                           </span>
                         </button>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {onExportClassFile && (
+                            <button
+                              type="button"
+                              onClick={() => onExportClassFile(cls)}
+                              aria-label={`Export Class file for ${cls.name}`}
+                              className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-xs font-bold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              Export
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => startRename(cls)}
@@ -222,6 +272,46 @@ export function ClassManagerDialog({
               })
             )}
           </div>
+
+          {onImportClassFile && (
+            <div className="mt-5 rounded-lg border-2 border-[#111111] bg-[#EFF6FF] p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-neutral-700">
+                  Co-teacher hand-off: add a Class from a{' '}
+                  <code className="font-mono-num">.zingified.json</code> Class file.
+                </div>
+                <label
+                  htmlFor="import-class-file-input"
+                  className="tactile-press inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3.5 text-xs font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#F7F5EE]"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Import Class file (.zingified.json)</span>
+                </label>
+                <input
+                  id="import-class-file-input"
+                  type="file"
+                  accept=".zingified.json,application/json"
+                  onChange={handleImportClassFile}
+                  className="sr-only"
+                />
+              </div>
+              {importSuccess && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-[#16A34A]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{importSuccess}</span>
+                </p>
+              )}
+              {importError && (
+                <p
+                  role="alert"
+                  className="mt-2 flex items-center gap-1.5 text-xs font-bold text-[#DC2626]"
+                >
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{importError}</span>
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="mt-6 flex justify-end">
             <button

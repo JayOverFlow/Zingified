@@ -159,12 +159,16 @@ export function appendPointAward(
   studentId: string,
   amount: number,
   at = new Date().toISOString(),
+  batchId?: string,
 ): Classroom {
   if (!Number.isFinite(amount) || amount <= 0) return cls
   if (!cls.students.some((s) => s.id === studentId)) return cls
+  const entry: PointAward = batchId
+    ? { studentId, amount, at, batchId }
+    : { studentId, amount, at }
   return {
     ...cls,
-    pointAwards: [...cls.pointAwards, { studentId, amount, at }],
+    pointAwards: [...cls.pointAwards, entry],
   }
 }
 
@@ -175,9 +179,20 @@ export function getLatestPointAward(cls: Classroom | null): PointAward | null {
 
 export function undoLastPointAward(cls: Classroom): Classroom {
   if (cls.pointAwards.length === 0) return cls
+  const last = cls.pointAwards[cls.pointAwards.length - 1]
+  if (!last.batchId) {
+    return {
+      ...cls,
+      pointAwards: cls.pointAwards.slice(0, -1),
+    }
+  }
+  let cutoff = cls.pointAwards.length - 1
+  while (cutoff > 0 && cls.pointAwards[cutoff - 1].batchId === last.batchId) {
+    cutoff--
+  }
   return {
     ...cls,
-    pointAwards: cls.pointAwards.slice(0, -1),
+    pointAwards: cls.pointAwards.slice(0, cutoff),
   }
 }
 

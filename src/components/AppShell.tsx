@@ -2,7 +2,10 @@ import { useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ChevronDown,
+  Clock,
+  Download,
   FolderCog,
+  HardDriveDownload,
   PanelLeftClose,
   PanelLeftOpen,
   Volume2,
@@ -21,6 +24,9 @@ interface AppShellProps {
   activeClass: Classroom | null
   onSelectClass: (classId: string) => void
   onOpenClassManager: () => void
+  onOpenBackup: () => void
+  backupNudgeDays: number | null
+  onQuickExportBackup?: () => void
   muted: boolean
   onToggleMute: () => void
   saveError: string | null
@@ -41,6 +47,9 @@ export function AppShell({
   activeClass,
   onSelectClass,
   onOpenClassManager,
+  onOpenBackup,
+  backupNudgeDays,
+  onQuickExportBackup,
   muted,
   onToggleMute,
   saveError,
@@ -173,6 +182,15 @@ export function AppShell({
               Manage Classes
             </button>
 
+            <button
+              type="button"
+              onClick={onOpenBackup}
+              className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-3.5 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            >
+              <HardDriveDownload className="h-4 w-4" aria-hidden="true" />
+              Backup
+            </button>
+
             <span
               className="inline-flex min-h-11 items-center rounded-md border-2 border-[#111111] bg-white px-3.5 font-mono-num text-sm font-extrabold text-[#111111] shadow-[3px_3px_0_#111111]"
               aria-live="polite"
@@ -193,6 +211,31 @@ export function AppShell({
           >
             <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span>{saveError}</span>
+          </div>
+        )}
+
+        {backupNudgeDays !== null && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#111111] bg-[#FFF7ED] px-6 py-2.5 text-sm font-bold text-[#C2410C]"
+          >
+            <span className="flex items-center gap-2">
+              <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Last backed up {backupNudgeDays} days ago — export a Backup to
+                keep your Classroom data safe.
+              </span>
+            </span>
+            {onQuickExportBackup && (
+              <button
+                type="button"
+                onClick={onQuickExportBackup}
+                className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3.5 text-xs font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Export Backup Now
+              </button>
+            )}
           </div>
         )}
 

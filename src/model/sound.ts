@@ -1,7 +1,16 @@
+export type NoteSpec = readonly [
+  freq: number,
+  duration: number,
+  delay: number,
+  type?: OscillatorType,
+  gainVal?: number,
+  endFreq?: number,
+]
+
 let cachedCtor: typeof AudioContext | null = null
 let cachedCtx: AudioContext | null = null
 
-function getAudioContext(): AudioContext | null {
+export function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
   const Ctor =
     window.AudioContext ??
@@ -18,9 +27,7 @@ function getAudioContext(): AudioContext | null {
   return cachedCtx
 }
 
-function playNotes(
-  notes: readonly [freq: number, duration: number, delay: number, type?: OscillatorType, gainVal?: number, endFreq?: number][],
-) {
+export function playNotes(notes: readonly NoteSpec[]): void {
   try {
     const ctx = getAudioContext()
     if (!ctx) return
