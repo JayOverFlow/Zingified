@@ -39,7 +39,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     vibeTag: 'Everyone Visible',
     accentHex: '#16A34A',
     ctaLabel: 'Spin Wheel',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'cards',
@@ -50,7 +50,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     vibeTag: 'Class Choice',
     accentHex: '#7C3AED',
     ctaLabel: 'Shuffle & Flip',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'gacha',
@@ -61,7 +61,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     vibeTag: 'Toy Surprise',
     accentHex: '#E11D48',
     ctaLabel: 'Turn Crank',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'race',
@@ -72,7 +72,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     vibeTag: 'Crowd Energy',
     accentHex: '#EA580C',
     ctaLabel: 'Start Race',
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'claw',
@@ -83,7 +83,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     vibeTag: 'Tactile Drama',
     accentHex: '#0D9488',
     ctaLabel: 'Drop Claw',
-    implemented: false,
+    implemented: true,
   },
 ] as const
 

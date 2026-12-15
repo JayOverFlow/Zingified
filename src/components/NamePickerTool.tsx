@@ -17,8 +17,9 @@ import type {
   Student,
 } from '../model/types'
 import { FairnessPoolRail } from './picker/FairnessPoolRail'
+import { SkinStage } from './picker/SkinStage'
 import { SkinThumb } from './picker/SkinThumb'
-import { SlotMachineSkin, type PickerPhase } from './picker/SlotMachineSkin'
+import type { PickerPhase } from './picker/types'
 import { WinnerSpotlightDialog } from './picker/WinnerSpotlightDialog'
 
 interface NamePickerToolProps {
@@ -85,8 +86,6 @@ export function NamePickerTool({
   const skinDef = getSkinDef(activeSkin)
 
   const openStage = (skinId: PickerSkinId) => {
-    const def = getSkinDef(skinId)
-    if (!def.implemented) return
     setActiveSkin(skinId)
     setPhase('idle')
     setCurrentWinner(null)
@@ -293,11 +292,6 @@ export function NamePickerTool({
                       >
                         {skin.vibeTag}
                       </span>
-                      {!skin.implemented && (
-                        <span className="rounded-md border-2 border-[#111111] bg-[#EFF6FF] px-2 py-0.5 font-mono-num text-xs font-extrabold text-[#111111] uppercase">
-                          Coming Soon
-                        </span>
-                      )}
                     </div>
                     <button
                       type="button"
@@ -336,14 +330,9 @@ export function NamePickerTool({
                 <div className="mt-5">
                   <button
                     type="button"
-                    disabled={!skin.implemented}
                     onClick={() => openStage(skin.id)}
-                    className="tactile-press inline-flex min-h-11 w-full items-center justify-center rounded-md border-2 border-[#111111] px-4 text-sm font-extrabold text-white shadow-[3px_3px_0_#111111] hover:opacity-95 active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:bg-neutral-200 disabled:text-neutral-500 disabled:shadow-none"
-                    style={
-                      skin.implemented
-                        ? { backgroundColor: skin.accentHex }
-                        : undefined
-                    }
+                    className="tactile-press inline-flex min-h-11 w-full items-center justify-center rounded-md border-2 border-[#111111] px-4 text-sm font-extrabold text-white shadow-[3px_3px_0_#111111] hover:opacity-95 active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                    style={{ backgroundColor: skin.accentHex }}
                   >
                     Open Stage
                   </button>
@@ -431,8 +420,10 @@ export function NamePickerTool({
               </p>
             </div>
           ) : (
-            <SlotMachineSkin
+            <SkinStage
+              skin={activeSkin}
               eligible={pool.eligible}
+              remaining={pool.remaining}
               winner={currentWinner}
               phase={phase}
               muted={muted}

@@ -89,7 +89,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     vi.unstubAllGlobals()
   })
 
-  it('opens on the 6-skin grid with per-Class Set Default star, gates unimplemented skins, and navigates stage <-> grid', async () => {
+  it('opens on the 6-skin grid with per-Class Set Default star, launches all 6 skins via Open Stage, and navigates stage <-> grid', async () => {
     const user = userEvent.setup()
     const firstRender = render(<App />)
 
@@ -113,24 +113,16 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
       'Claw Machine',
     ]
     for (const name of skinNames) {
-      expect(screen.getByRole('heading', { name })).toBeInTheDocument()
+      const card = screen.getByRole('heading', { name }).closest('article')!
+      expect(within(card).queryByText(/coming soon/i)).not.toBeInTheDocument()
+      expect(within(card).getByRole('button', { name: /open stage/i })).toBeEnabled()
     }
 
-    // Slot Machine is initially starred as default and has an enabled Open Stage button
+    // Slot Machine is initially starred as default
     const slotDefaultBtn = screen.getByRole('button', {
       name: /set slot machine as default/i,
     })
     expect(slotDefaultBtn).toHaveAttribute('aria-pressed', 'true')
-
-    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
-    expect(within(slotCard).getByRole('button', { name: /open stage/i })).toBeEnabled()
-
-    // Unimplemented skins are clearly marked Coming Soon and cleanly gated
-    for (const unbuilt of skinNames.slice(1)) {
-      const card = screen.getByRole('heading', { name: unbuilt }).closest('article')!
-      expect(within(card).getByText(/coming soon/i)).toBeInTheDocument()
-      expect(within(card).getByRole('button', { name: /open stage/i })).toBeDisabled()
-    }
 
     // Set Default persists per Class in toolSlots.picker
     const wheelDefaultBtn = screen.getByRole('button', {
@@ -151,18 +143,19 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
       screen.getByRole('button', { name: /set spin wheel as default/i }),
     ).toHaveAttribute('aria-pressed', 'true')
 
-    // Open Slot Machine stage and return via <- All 6 Skins
-    const slotCardAfter = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
-    await user.click(within(slotCardAfter).getByRole('button', { name: /open stage/i }))
-    expect(
-      screen.getByRole('region', { name: /slot machine stage/i }),
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /all 6 skins/i }))
-    expect(
-      screen.getByRole('heading', { name: /choose a name picker skin/i }),
-    ).toBeInTheDocument()
-  })
+    // Every skin opens its stage via Open Stage and returns via <- All 6 Skins
+    for (const name of skinNames) {
+      const card = screen.getByRole('heading', { name }).closest('article')!
+      await user.click(within(card).getByRole('button', { name: /open stage/i }))
+      expect(
+        screen.getByRole('region', { name: new RegExp(`${name} stage`, 'i') }),
+      ).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /all 6 skins/i }))
+      expect(
+        screen.getByRole('heading', { name: /choose a name picker skin/i }),
+      ).toBeInTheDocument()
+    }
+  }, 15_000)
 
   it('runs Slot Machine 3-row drum with decelerating roll, lever/Space trigger, dialog guard, sound + Mute, and reduced-motion fallback', async () => {
     const { createOscillator } = installAudioMock()
