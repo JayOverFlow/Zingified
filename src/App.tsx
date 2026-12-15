@@ -53,7 +53,10 @@ import {
   LeaderboardHeaderActions,
   LeaderboardTool,
 } from './components/LeaderboardTool'
-import { GroupMakerTool } from './components/GroupMakerTool'
+import {
+  GroupMakerHeaderActions,
+  GroupMakerTool,
+} from './components/GroupMakerTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
 import { TimerHeaderActions, TimerTool } from './components/TimerTool'
 
@@ -69,6 +72,8 @@ export default function App() {
   const [manageRosterMode, setManageRosterMode] = useState(false)
   const [projectorFocus, setProjectorFocus] = useState(false)
   const [stageOpen, setStageOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [savedOpen, setSavedOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
@@ -122,11 +127,17 @@ export default function App() {
   useEffect(() => {
     setCelebrationToast(null)
     setStageOpen(false)
+    setRulesOpen(false)
+    setSavedOpen(false)
   }, [activeClass?.id])
 
   useEffect(() => {
     if (activeTool !== 'leaderboard') {
       setStageOpen(false)
+    }
+    if (activeTool !== 'groups') {
+      setRulesOpen(false)
+      setSavedOpen(false)
     }
   }, [activeTool])
 
@@ -443,6 +454,12 @@ export default function App() {
               onOpenStage={() => setStageOpen(true)}
               onToggleProjectorFocus={() => setProjectorFocus((v) => !v)}
             />
+          ) : activeTool === 'groups' && activeClass ? (
+            <GroupMakerHeaderActions
+              activeClass={activeClass}
+              onOpenSaved={() => setSavedOpen(true)}
+              onOpenRules={() => setRulesOpen(true)}
+            />
           ) : undefined
         }
       >
@@ -514,6 +531,10 @@ export default function App() {
           <GroupMakerTool
             activeClass={activeClass}
             muted={doc.settings.muted}
+            rulesOpen={rulesOpen}
+            savedOpen={savedOpen}
+            onCloseRules={() => setRulesOpen(false)}
+            onCloseSaved={() => setSavedOpen(false)}
             onUpdateSlot={updateGroupSlot}
             onAwardTeamPoints={awardTeamPoints}
           />
