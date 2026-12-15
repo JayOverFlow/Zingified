@@ -1,4 +1,5 @@
 import { isAvatarId } from './avatars'
+import { sanitizeHooks } from './hooks'
 import {
   CURRENT_SCHEMA_VERSION,
   STORAGE_KEY,
@@ -129,7 +130,7 @@ export function migrateDocument(raw: unknown): ZingifiedDocument {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     classes,
-    hooks: Array.isArray(record.hooks) ? record.hooks : [],
+    hooks: sanitizeHooks(record.hooks),
     settings: {
       muted: Boolean(rawSettings.muted),
       lastSelectedClassId: validSelectedId,

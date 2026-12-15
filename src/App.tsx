@@ -12,6 +12,7 @@ import {
   undoLastPointAward,
   updateRosterToolSlot,
 } from './model/classroom'
+import { duplicateHookRecord } from './model/hooks'
 import { playPointChime } from './model/sound'
 import {
   createId,
@@ -25,6 +26,8 @@ import {
   type AttendanceStatus,
   type AvatarId,
   type Classroom,
+  type HookDraft,
+  type HookRecord,
   type RosterToolSlot,
   type ToolId,
   type ZingifiedDocument,
@@ -36,6 +39,7 @@ import {
 } from './components/CelebrationToast'
 import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
+import { HooksTool } from './components/HooksTool'
 import { RosterModeToggle, RosterTool } from './components/RosterTool'
 import { ToolIcon } from './components/ToolIcon'
 
@@ -52,6 +56,7 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [createClassOpen, setCreateClassOpen] = useState(false)
   const [classManagerOpen, setClassManagerOpen] = useState(false)
+  const [hooksWizardKey, setHooksWizardKey] = useState(0)
   const [celebrationToast, setCelebrationToast] =
     useState<CelebrationToastData | null>(null)
 
@@ -249,6 +254,51 @@ export default function App() {
     updateClassById(activeClass.id, (c) => updateRosterToolSlot(c, patch))
   }
 
+  const saveHook = (draft: HookDraft, editingId: string | null): HookRecord => {
+    const existing = editingId ? doc.hooks.find((h) => h.id === editingId) : null
+    const saved: HookRecord = {
+      ...draft,
+      id: existing ? existing.id : createId('hook'),
+      createdAt: existing ? existing.createdAt : new Date().toISOString(),
+      timesPlayed: existing ? existing.timesPlayed : 0,
+    } as HookRecord
+    updateDoc((prev) => ({
+      ...prev,
+      hooks: existing
+        ? prev.hooks.map((h) => (h.id === saved.id ? saved : h))
+        : [saved, ...prev.hooks],
+    }))
+    return saved
+  }
+
+  const duplicateHook = (hookId: string) => {
+    updateDoc((prev) => {
+      const source = prev.hooks.find((h) => h.id === hookId)
+      if (!source) return prev
+      const copy = duplicateHookRecord(source, createId('hook'))
+      const idx = prev.hooks.indexOf(source)
+      const next = [...prev.hooks]
+      next.splice(idx + 1, 0, copy)
+      return { ...prev, hooks: next }
+    })
+  }
+
+  const deleteHook = (hookId: string) => {
+    updateDoc((prev) => ({
+      ...prev,
+      hooks: prev.hooks.filter((h) => h.id !== hookId),
+    }))
+  }
+
+  const markHookPlayed = (hookId: string) => {
+    updateDoc((prev) => ({
+      ...prev,
+      hooks: prev.hooks.map((h) =>
+        h.id === hookId ? { ...h, timesPlayed: h.timesPlayed + 1 } : h,
+      ),
+    }))
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <AppShell
@@ -289,10 +339,31 @@ export default function App() {
                 </button>
               )}
             </>
+          ) : activeTool === 'hooks' ? (
+            <button
+              type="button"
+              onClick={() => setHooksWizardKey((k) => k + 1)}
+              className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#111111] px-4 text-sm font-bold text-[#60A5FA] shadow-[3px_3px_0_#FFFFFF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New Hook
+            </button>
           ) : undefined
         }
       >
-        {activeTool !== 'roster' ? (
+        {activeTool === 'hooks' ? (
+          <HooksTool
+            hooks={doc.hooks}
+            activeClass={activeClass}
+            muted={doc.settings.muted}
+            wizardRequestKey={hooksWizardKey}
+            onSaveHook={saveHook}
+            onDuplicateHook={duplicateHook}
+            onDeleteHook={deleteHook}
+            onMarkPlayed={markHookPlayed}
+            onAwardPoints={awardPoints}
+          />
+        ) : activeTool !== 'roster' ? (
           <section className="rounded-xl border-[3px] border-[#111111] bg-white p-8 shadow-[4px_4px_0_#111111]">
             <div className="flex items-start gap-4">
               <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">

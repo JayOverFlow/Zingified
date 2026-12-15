@@ -56,9 +56,58 @@ export interface AppSettings {
   lastBackupAt: string | null
 }
 
+export type HookFormat = 'emoji-rebus' | 'clue-drop' | 'odd-wyr'
+
+export type HookSubject =
+  | 'Science'
+  | 'Math'
+  | 'History'
+  | 'English'
+  | 'Geography'
+  | 'General'
+
+export interface HookBase {
+  id: string
+  format: HookFormat
+  subject: HookSubject
+  teaserLabel: string
+  lessonTitle: string
+  revealSubtext: string
+  createdAt: string
+  timesPlayed: number
+}
+
+export interface EmojiRebusHook extends HookBase {
+  format: 'emoji-rebus'
+  emojis: string[]
+  revealMode: 'one-by-one' | 'all-at-once'
+  hint: string
+}
+
+export interface ClueDropHook extends HookBase {
+  format: 'clue-drop'
+  clues: string[]
+}
+
+export interface OddWyrHook extends HookBase {
+  format: 'odd-wyr'
+  subMode: 'odd-one-out' | 'would-you-rather'
+  prompt: string
+  options: string[]
+  oddIndex?: number
+  whyNote: string
+}
+
+export type HookRecord = EmojiRebusHook | ClueDropHook | OddWyrHook
+
+export type HookDraft =
+  | Omit<EmojiRebusHook, 'id' | 'createdAt' | 'timesPlayed'>
+  | Omit<ClueDropHook, 'id' | 'createdAt' | 'timesPlayed'>
+  | Omit<OddWyrHook, 'id' | 'createdAt' | 'timesPlayed'>
+
 export interface ZingifiedDocument {
   schemaVersion: number
   classes: Classroom[]
-  hooks: unknown[]
+  hooks: HookRecord[]
   settings: AppSettings
 }
