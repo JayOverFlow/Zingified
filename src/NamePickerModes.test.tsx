@@ -2,7 +2,12 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { STORAGE_KEY } from './model/types'
+import {
+  CURRENT_SCHEMA_VERSION,
+  STORAGE_KEY,
+  type Student,
+  type ZingifiedDocument,
+} from './model/types'
 
 function installAudioMock() {
   const createOscillator = vi.fn(() => ({
@@ -87,6 +92,38 @@ async function openModeStage(
   const card = screen.getByRole('heading', { name: modeName }).closest('article')!
   await user.click(within(card).getByRole('button', { name: /open stage/i }))
   return screen.getByRole('region', { name: new RegExp(`${modeName} stage`, 'i') })
+}
+
+function seedClassWithStudents(
+  students: Student[],
+  options?: { absentIds?: string[]; lateIds?: string[] },
+) {
+  const today = new Date()
+  const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const attendanceDay: Record<string, 'late' | 'absent'> = {}
+  for (const id of options?.absentIds ?? []) attendanceDay[id] = 'absent'
+  for (const id of options?.lateIds ?? []) attendanceDay[id] = 'late'
+
+  const doc: ZingifiedDocument = {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    classes: [
+      {
+        id: 'cls-wheel-large',
+        name: 'Period 5 — Biology',
+        students,
+        attendanceByDate: Object.keys(attendanceDay).length > 0 ? { [dateKey]: attendanceDay } : {},
+        pointAwards: [],
+        toolSlots: {},
+      },
+    ],
+    hooks: [],
+    settings: {
+      muted: false,
+      lastSelectedClassId: 'cls-wheel-large',
+      lastBackupAt: null,
+    },
+  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(doc))
 }
 
 describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
@@ -177,6 +214,154 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     const stage = await openModeStage(user, 'Spin Wheel')
 
     await user.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('Spin Wheel renders >14 remaining eligible Students without truncation, shows fixed-width Under Pointer marquee, and removes picked Students', async () => {
+    installAudioMock()
+    installReducedMotionMock(false)
+    const students: Student[] = [
+      ...Array.from({ length: 18 }, (_, i) => ({
+        id: `stu-${i + 1}`,
+        name: `Alex${String(i + 1).padStart(2, '0')} Chen`,
+        avatar: 'beanie' as const,
+      })),
+      { id: 'stu-19', name: 'Late19 Rivera', avatar: 'glasses' as const },
+      { id: 'stu-20', name: 'Absent20 Kim', avatar: 'stars' as const },
+    ]
+    seedClassWithStudents(students, { lateIds: ['stu-19'], absentIds: ['stu-20'] })
+
+    const user = userEvent.setup()
+    render(<App />)
+
+    const stage = await openModeStage(user, 'Spin Wheel')
+    const wheelImg = within(stage).getByRole('img', {
+      name: /spin wheel showing 19 unpicked students/i,
+    })
+    expect(within(wheelImg).getByText('Alex01')).toBeInTheDocument()
+    expect(within(wheelImg).getByText('Alex15')).toBeInTheDocument()
+    expect(within(wheelImg).getByText('Alex18')).toBeInTheDocument()
+    expect(within(wheelImg).getByText('Late19')).toBeInTheDocument()
+    expect(within(wheelImg).queryByText('Absent20')).not.toBeInTheDocument()
+
+    // Fixed-width "Under Pointer" marquee stays fixed width before and during spin
+    const pointerLabel = within(stage).getByText('Under Pointer')
+    const marquee = pointerLabel.closest('div')!
+    expect(marquee.className).toMatch(/\bw-\[\d+px\]/)
+    expect(within(stage).getByText('#1/19')).toBeInTheDocument()
+
+    // Toggling Skip Absent off includes the absent Student (20 total)
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    const skipAbsentSwitch = within(rail).getByRole('switch', { name: /skip absent/i })
+    await user.click(skipAbsentSwitch)
+    const wheelImg20 = within(stage).getByRole('img', {
+      name: /spin wheel showing 20 unpicked students/i,
+    })
+    expect(within(wheelImg20).getByText('Absent20')).toBeInTheDocument()
+    await user.click(skipAbsentSwitch)
+
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
+
+    fireEvent.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    expect(within(stage).getByText('Spinning')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(4500)
+    })
+
+    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
+    const pickedName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    const wheelAfter = within(stage).getByRole('img', {
+      name: /spin wheel showing 18 unpicked students/i,
+    })
+    expect(within(wheelAfter).queryByText(pickedName.split(' ')[0])).not.toBeInTheDocument()
+  }, 15_000)
+
+  it('Spin Wheel scales spin duration by Class suspenseDurationSec (Fast 2s vs Drama 9s) and respects Mute and reduced motion', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    seedClassWithStudents([
+      { id: 'stu-1', name: 'Maya Lin', avatar: 'beanie' },
+      { id: 'stu-2', name: 'Leo Patel', avatar: 'glasses' },
+      { id: 'stu-3', name: 'Amara Okafor', avatar: 'curly' },
+    ])
+
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+    const stage = await openModeStage(user, 'Spin Wheel')
+
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
+
+    // Fast 2s: still spinning at 1000ms, completes by 2100ms
+    fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    expect(within(stage).getByRole('button', { name: /spinning wheel/i })).toBeDisabled()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(stage).getByRole('button', { name: /spinning wheel/i })).toBeDisabled()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+    expect(createOscillator).toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(1100)
+    })
+    const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
+    fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Drama 9s (muted): still spinning at 4500ms, completes by 9100ms with no new audio
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+
+    act(() => {
+      vi.advanceTimersByTime(4500)
+    })
+    expect(within(stage).getByRole('button', { name: /spinning wheel/i })).toBeDisabled()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(4600)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+
+    // With prefers-reduced-motion: true, Drama 9s still reveals instantaneously
+    vi.useRealTimers()
+    firstRender.unmount()
+    installReducedMotionMock(true)
+    const user2 = userEvent.setup()
+    render(<App />)
+
+    const stage2 = await openModeStage(user2, 'Spin Wheel')
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('9')
+    await user2.click(within(stage2).getByRole('button', { name: /spin wheel/i }))
     expect(
       await screen.findByRole('dialog', { name: /selected student/i }),
     ).toBeInTheDocument()
