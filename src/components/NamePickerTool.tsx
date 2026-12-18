@@ -271,9 +271,10 @@ export function NamePickerTool({
     }
   }, [onUndoLastPoint, outcomeRecorded, currentWinner])
 
-  // Space triggers Spin/Draw (or Pick Next inside Winner Spotlight) when no other <dialog> is open
+  // Space triggers Spin/Draw (or Pick Next inside Winner Spotlight) when no other <dialog> is open.
+  // Mystery Card Flip requires direct card picking, so Space shortcut is disabled for 'cards'.
   useEffect(() => {
-    if (view !== 'stage') return
+    if (view !== 'stage' || activeMode === 'cards') return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         shouldIgnoreSpaceShortcut(e, {
@@ -292,7 +293,7 @@ export function NamePickerTool({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [view, startPick])
+  }, [view, activeMode, startPick])
 
   if (view === 'grid') {
     return (
@@ -492,7 +493,7 @@ export function NamePickerTool({
         latestAward={latestAward}
         onUndoLastPoint={handleSpotlightUndo}
         onRecordOutcome={recordOutcome}
-        onPickNext={startPick}
+        onPickNext={activeMode === 'cards' ? dismissReveal : startPick}
         onClose={dismissReveal}
       />
     </div>
