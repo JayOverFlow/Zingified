@@ -9,6 +9,7 @@ interface RollCallDialogProps {
   className: string
   students: Student[]
   absenteesOnly: boolean
+  hidePoints: boolean
   summary: { here: number; total: number; late: number; absent: number }
   getPoints: (studentId: string) => number
   onClose: () => void
@@ -21,6 +22,7 @@ export function RollCallDialog({
   className,
   students,
   absenteesOnly,
+  hidePoints,
   summary,
   getPoints,
   onClose,
@@ -124,9 +126,11 @@ export function RollCallDialog({
                 {currentStudent.name}
               </p>
               <div className="mt-3 flex items-center gap-2">
-                <span className="rounded-md border-2 border-[#111111] bg-white px-2.5 py-1 font-mono-num text-sm font-bold">
-                  {getPoints(currentStudent.id)} pts
-                </span>
+                {!hidePoints && (
+                  <span className="rounded-md border-2 border-[#111111] bg-white px-2.5 py-1 font-mono-num text-sm font-bold">
+                    {getPoints(currentStudent.id)} pts
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => onAwardPoint(currentStudent.id)}

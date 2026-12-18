@@ -146,6 +146,10 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
     // Add a Student with inline validation + avatar picker
     await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
     const addDialog = screen.getByRole('dialog', { name: /add student/i })
+    expect(within(addDialog).getByText(/select avatar/i)).toBeInTheDocument()
+    expect(within(addDialog).queryByText(/hand-drawn avatar/i)).not.toBeInTheDocument()
+    expect(within(addDialog).queryByText('Beanie')).not.toBeInTheDocument()
+    expect(within(addDialog).queryByText('Glasses')).not.toBeInTheDocument()
     await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
     expect(within(addDialog).getByRole('alert')).toHaveTextContent(/enter a student name/i)
 
@@ -194,6 +198,72 @@ describe('<App /> — App Shell, Class Management, Manage Roster & Local Persist
     expect(screen.queryByRole('button', { name: /add student/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /edit maya chen/i })).not.toBeInTheDocument()
     expect(screen.getByText('Maya Chen')).toBeInTheDocument()
+  })
+
+  it('rejects duplicate Student names on Add/Edit and bulk-adds via Paste Students with live preview', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /create first class/i }))
+    const createDialog = screen.getByRole('dialog', { name: /create class/i })
+    await user.type(within(createDialog).getByLabelText(/class name/i), 'Homeroom 5B')
+    await user.click(within(createDialog).getByRole('button', { name: /create class/i }))
+
+    await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+
+    // Add Maya Lin and Leo Park
+    for (const name of ['Maya Lin', 'Leo Park']) {
+      await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+      const addDialog = screen.getByRole('dialog', { name: /add student/i })
+      await user.type(within(addDialog).getByLabelText(/student name/i), name)
+      await user.click(within(addDialog).getByRole('button', { name: /add to roster/i }))
+    }
+
+    // Adding case-insensitive duplicate fails inline
+    await user.click(screen.getAllByRole('button', { name: /add student/i })[0])
+    const dupAddDialog = screen.getByRole('dialog', { name: /add student/i })
+    await user.type(within(dupAddDialog).getByLabelText(/student name/i), '  maya   lin ')
+    await user.click(within(dupAddDialog).getByRole('button', { name: /add to roster/i }))
+    expect(within(dupAddDialog).getByRole('alert')).toHaveTextContent(/already in this class/i)
+    await user.click(within(dupAddDialog).getByRole('button', { name: /cancel/i }))
+
+    // Editing Leo Park to Maya Lin fails inline; casing-only edit on Maya Lin succeeds
+    await user.click(screen.getByRole('button', { name: /edit leo park/i }))
+    const editLeoDialog = screen.getByRole('dialog', { name: /edit student/i })
+    const leoInput = within(editLeoDialog).getByLabelText(/student name/i)
+    await user.clear(leoInput)
+    await user.type(leoInput, 'MAYA LIN')
+    await user.click(within(editLeoDialog).getByRole('button', { name: /save changes/i }))
+    expect(within(editLeoDialog).getByRole('alert')).toHaveTextContent(/already in this class/i)
+    await user.click(within(editLeoDialog).getByRole('button', { name: /cancel/i }))
+
+    await user.click(screen.getByRole('button', { name: /edit maya lin/i }))
+    const editMayaDialog = screen.getByRole('dialog', { name: /edit student/i })
+    const mayaInput = within(editMayaDialog).getByLabelText(/student name/i)
+    await user.clear(mayaInput)
+    await user.type(mayaInput, 'maya lin')
+    await user.click(within(editMayaDialog).getByRole('button', { name: /save changes/i }))
+    expect(screen.queryByRole('dialog', { name: /edit student/i })).not.toBeInTheDocument()
+
+    // Quick Paste Students: shows prompt, joins tabs, keeps commas, skips duplicates with preview
+    await user.click(screen.getByRole('button', { name: /paste students/i }))
+    const pasteDialog = screen.getByRole('dialog', { name: /paste students/i })
+    expect(within(pasteDialog).getByText(/paste one student name per line/i)).toBeInTheDocument()
+    expect(within(pasteDialog).getByRole('button', { name: /add students/i })).toBeDisabled()
+
+    await user.type(
+      within(pasteDialog).getByLabelText(/student names/i),
+      'Maya Lin\nAria\tChen\nSmith, Alex\n\naria chen\nZoe Diaz',
+    )
+    expect(within(pasteDialog).getByText(/3 students ready to add/i)).toBeInTheDocument()
+    expect(within(pasteDialog).getByText(/2 duplicate.*skipped/i)).toBeInTheDocument()
+    await user.click(within(pasteDialog).getByRole('button', { name: /add 3 students/i }))
+    expect(screen.queryByRole('dialog', { name: /paste students/i })).not.toBeInTheDocument()
+
+    expect(screen.getByText('Aria Chen')).toBeInTheDocument()
+    expect(screen.getByText('Smith, Alex')).toBeInTheDocument()
+    expect(screen.getByText('Zoe Diaz')).toBeInTheDocument()
+    expect(within(screen.getByRole('banner')).getByText('5/5 HERE')).toBeInTheDocument()
   })
 
   it('persists across remounts, syncs on storage events, switches Classes cleanly, and warns on quota failure', async () => {

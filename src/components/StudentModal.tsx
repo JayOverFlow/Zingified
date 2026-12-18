@@ -96,7 +96,7 @@ export function StudentModal({
 
             <fieldset>
               <legend className="text-sm font-bold tracking-wide uppercase">
-                Hand-drawn Avatar
+                Select Avatar
               </legend>
               <div className="mt-2 grid grid-cols-3 gap-2.5 sm:grid-cols-6">
                 {AVATAR_OPTIONS.map((opt) => {
@@ -108,14 +108,13 @@ export function StudentModal({
                       onClick={() => setAvatar(opt.id)}
                       aria-pressed={selected}
                       aria-label={opt.label}
-                      className={`tactile-press flex min-h-11 flex-col items-center gap-1 rounded-md border-2 border-[#111111] p-1.5 ${
+                      className={`tactile-press flex min-h-11 items-center justify-center rounded-md border-2 border-[#111111] p-1.5 ${
                         selected
                           ? 'bg-[#EFF6FF] shadow-[3px_3px_0_#2563EB]'
                           : 'bg-white hover:bg-[#F7F5EE]'
                       }`}
                     >
                       <DoodleAvatar avatar={opt.id} size={46} accent="#2563EB" />
-                      <span className="text-[11px] font-bold">{opt.label}</span>
                     </button>
                   )
                 })}

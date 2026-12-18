@@ -21,11 +21,12 @@ export type AttendanceException = 'late' | 'absent'
 export type AttendanceStatus = 'present' | AttendanceException
 
 export type RosterViewMode = 'grid' | 'rows'
-export type RosterSortMode = 'name' | 'status' | 'points'
+export type RosterSortMode = 'name' | 'status' | 'points' | 'points-asc'
 
 export interface RosterToolSlot {
   viewMode: RosterViewMode
   absenteesOnly: boolean
+  hidePoints: boolean
   sort: RosterSortMode
 }
 

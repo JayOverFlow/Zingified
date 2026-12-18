@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { MotionConfig } from 'motion/react'
 import { Plus, RotateCcw, Sparkles } from 'lucide-react'
+import { AVATAR_OPTIONS } from './model/avatars'
 import {
   appendPointAward,
   cycleStudentAttendance,
   getLatestPointAward,
+  hasDuplicateStudentName,
   markAllPresent,
   normalizeRequiredName,
+  parsePastedStudentNames,
   removeStudentRecords,
   setStudentAttendance,
   undoLastPointAward,
@@ -253,6 +256,9 @@ export default function App() {
     if (!activeClass) return 'Create a Class first.'
     const check = normalizeRequiredName(name, 'Enter a Student name.')
     if (check.error !== null) return check.error
+    if (hasDuplicateStudentName(activeClass.students, check.value)) {
+      return 'A Student with that name is already in this Class.'
+    }
     const studentId = createId('stu')
     updateClassById(activeClass.id, (c) => ({
       ...c,
@@ -269,6 +275,9 @@ export default function App() {
     if (!activeClass) return 'Create a Class first.'
     const check = normalizeRequiredName(name, 'Enter a Student name.')
     if (check.error !== null) return check.error
+    if (hasDuplicateStudentName(activeClass.students, check.value, studentId)) {
+      return 'A Student with that name is already in this Class.'
+    }
     updateClassById(activeClass.id, (c) => ({
       ...c,
       students: c.students.map((s) =>
@@ -276,6 +285,24 @@ export default function App() {
       ),
     }))
     return null
+  }
+
+  const addStudentsBulk = (names: string[]) => {
+    if (!activeClass || names.length === 0) return
+    updateClassById(activeClass.id, (c) => {
+      const { toAdd } = parsePastedStudentNames(names.join('\n'), c.students)
+      if (toAdd.length === 0) return c
+      const startIdx = c.students.length
+      const nextStudents = toAdd.map((name, idx) => ({
+        id: createId('stu'),
+        name,
+        avatar: AVATAR_OPTIONS[(startIdx + idx) % AVATAR_OPTIONS.length].id,
+      }))
+      return {
+        ...c,
+        students: [...c.students, ...nextStudents],
+      }
+    })
   }
 
   const deleteStudent = (studentId: string) => {
@@ -689,6 +716,7 @@ export default function App() {
             manageMode={manageRosterMode}
             onChangeManageMode={setManageRosterMode}
             onAddStudent={addStudent}
+            onAddStudents={addStudentsBulk}
             onUpdateStudent={updateStudent}
             onDeleteStudent={deleteStudent}
             onAwardPoint={(studentId) => awardPoints(studentId, 1)}
