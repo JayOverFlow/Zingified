@@ -763,12 +763,12 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     expect(createOscillator).toHaveBeenCalled()
 
     act(() => {
-      vi.advanceTimersByTime(1000)
+      vi.advanceTimersByTime(1800)
     })
     expect(within(stage).getByText(/^dropping$/i)).toBeInTheDocument()
 
     act(() => {
-      vi.advanceTimersByTime(800)
+      vi.advanceTimersByTime(700)
     })
     expect(within(stage).getByText(/^grabbing$/i)).toBeInTheDocument()
 
@@ -778,7 +778,7 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     expect(within(stage).getByText(/^hoisting$/i)).toBeInTheDocument()
 
     act(() => {
-      vi.advanceTimersByTime(900)
+      vi.advanceTimersByTime(1100)
     })
     expect(within(stage).getByText(/^caught$/i)).toBeInTheDocument()
     const spotlight = screen.getByRole('dialog', { name: /selected student/i })
@@ -792,7 +792,7 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     fireEvent.keyDown(window, { key: 'm' })
     fireEvent.keyDown(window, { code: 'Space', key: ' ' })
     act(() => {
-      vi.advanceTimersByTime(3100)
+      vi.advanceTimersByTime(4000)
     })
     expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
@@ -808,6 +808,127 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
 
     await user.click(within(stage).getByRole('button', { name: /^drop claw$/i }))
     expect(await within(stage).findByText(/^caught$/i)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: /selected student/i }),
+    ).toBeInTheDocument()
+  }, 15_000)
+
+  it('Claw Machine displays >6 remaining eligible Students (20+) in a multi-row pile with visible names and excludes absent/benched/picked Students', async () => {
+    installAudioMock()
+    installReducedMotionMock(true)
+    const students: Student[] = [
+      ...Array.from({ length: 40 }, (_, i) => ({
+        id: `stu-${String(i + 1).padStart(2, '0')}`,
+        name: `Alex${String(i + 1).padStart(2, '0')} Chen`,
+        avatar: 'beanie' as const,
+      })),
+      { id: 'stu-41', name: 'Late41 Rivera', avatar: 'glasses' as const },
+      { id: 'stu-42', name: 'Absent42 Kim', avatar: 'stars' as const },
+    ]
+    seedClassWithStudents(students, { lateIds: ['stu-41'], absentIds: ['stu-42'] })
+
+    const user = userEvent.setup()
+    render(<App />)
+
+    const stage = await openModeStage(user, 'Claw Machine')
+    expect(within(stage).getByText('41 in bin')).toBeInTheDocument()
+    expect(within(stage).getByText('Alex01')).toBeInTheDocument()
+    expect(within(stage).getByText('Alex15')).toBeInTheDocument()
+    expect(within(stage).getByText('Alex40')).toBeInTheDocument()
+    expect(within(stage).getByText('Late41')).toBeInTheDocument()
+    expect(within(stage).queryByText('Absent42')).not.toBeInTheDocument()
+
+    // Bench Alex02 Chen -> excluded from bin
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    await user.click(within(rail).getByRole('button', { name: /bench alex02 chen/i }))
+    expect(within(stage).queryByText('Alex02')).not.toBeInTheDocument()
+
+    // Toggle Skip Absent off -> Absent42 appears; toggle back on -> excluded
+    const skipAbsentSwitch = within(rail).getByRole('switch', { name: /skip absent/i })
+    await user.click(skipAbsentSwitch)
+    expect(within(stage).getByText('Absent42')).toBeInTheDocument()
+    await user.click(skipAbsentSwitch)
+    expect(within(stage).queryByText('Absent42')).not.toBeInTheDocument()
+
+    // Pick one Student -> picked Student is excluded from bin
+    await user.click(within(stage).getByRole('button', { name: /^drop claw$/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+    const pickedFirst = within(spotlight)
+      .getByRole('heading', { level: 3 })
+      .textContent!.trim()
+      .split(' ')[0]
+    await user.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+    expect(within(stage).queryByText(pickedFirst)).not.toBeInTheDocument()
+  }, 15_000)
+
+  it('Claw Machine scales hunt-to-caught sequence by Class suspenseDurationSec (Fast 2s vs Drama 9s) and respects Mute and reduced motion', async () => {
+    const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    seedClassWithStudents([
+      { id: 'stu-1', name: 'Maya Lin', avatar: 'beanie' },
+      { id: 'stu-2', name: 'Leo Patel', avatar: 'glasses' },
+      { id: 'stu-3', name: 'Amara Okafor', avatar: 'curly' },
+      { id: 'stu-4', name: 'Samir Khan', avatar: 'braids' },
+      { id: 'stu-5', name: 'Nora Wu', avatar: 'stars' },
+      { id: 'stu-6', name: 'Eli Brooks', avatar: 'cap' },
+    ])
+
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+    const stage = await openModeStage(user, 'Claw Machine')
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    // Fast 2s: still running at 1000ms, completes by 2100ms
+    fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /^drop claw$/i }))
+    expect(within(stage).getByRole('button', { name: /grabbing/i })).toBeDisabled()
+    expect(createOscillator).toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(stage).getByRole('button', { name: /grabbing/i })).toBeDisabled()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1100)
+    })
+    const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
+    fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Drama 9s (muted) triggered via Space: still running at 4500ms, completes by 9100ms silently
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+
+    act(() => {
+      vi.advanceTimersByTime(4500)
+    })
+    expect(within(stage).getByRole('button', { name: /grabbing/i })).toBeDisabled()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(4600)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+
+    // With prefers-reduced-motion: true, Drama 9s still hoists instantaneously
+    vi.useRealTimers()
+    firstRender.unmount()
+    installReducedMotionMock(true)
+    const user2 = userEvent.setup()
+    render(<App />)
+
+    const stage2 = await openModeStage(user2, 'Claw Machine')
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('9')
+    await user2.click(within(stage2).getByRole('button', { name: /^drop claw$/i }))
     expect(
       await screen.findByRole('dialog', { name: /selected student/i }),
     ).toBeInTheDocument()
