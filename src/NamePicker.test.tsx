@@ -841,4 +841,83 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(5)
     expect(within(rail).getByText(/0 picked · 0 skipped/i)).toBeInTheDocument()
   }, 15_000)
+
+  it('toggles Projector Focus from the header only on a Mode stage, hiding/restoring the right rail and Set Default while picking still works', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+      'Zoe Diaz',
+    ])
+    await openNamePicker(user)
+
+    // 6-Mode grid view must NOT show Projector Focus in header
+    expect(
+      screen.queryByRole('button', { name: /projector focus/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /exit focus/i }),
+    ).not.toBeInTheDocument()
+
+    // Open Spin Wheel stage (not default, so stage top bar shows "Set Default")
+    const wheelCard = screen.getByRole('heading', { name: 'Spin Wheel' }).closest('article')!
+    await user.click(within(wheelCard).getByRole('button', { name: /open stage/i }))
+
+    const header = screen.getByRole('banner')
+    const focusBtn = within(header).getByRole('button', { name: /projector focus/i })
+    expect(focusBtn).toHaveAttribute('aria-pressed', 'false')
+
+    expect(
+      screen.getByRole('complementary', { name: /live fairness pool and rules/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^set default$/i })).toBeInTheDocument()
+
+    // Turn Projector Focus on
+    await user.click(focusBtn)
+    const exitBtn = within(header).getByRole('button', { name: /exit focus/i })
+    expect(exitBtn).toHaveAttribute('aria-pressed', 'true')
+
+    expect(
+      screen.queryByRole('complementary', { name: /live fairness pool and rules/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^set default$/i }),
+    ).not.toBeInTheDocument()
+
+    // Navigation, Mode title, category badge, and centered stage remain visible & working
+    expect(screen.getByRole('button', { name: /all 6 modes/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Spin Wheel' })).toBeInTheDocument()
+    expect(screen.getByText('Everyone Visible')).toBeInTheDocument()
+    const stage = screen.getByRole('region', { name: /spin wheel stage/i })
+    expect(stage).toBeInTheDocument()
+
+    // Picking still works in Projector Focus mode
+    await user.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(spotlight).getByRole('button', { name: /good try/i }))
+    await user.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Click Exit Focus -> restores rail (with the recorded pick) and Set Default
+    await user.click(exitBtn)
+    const restoredFocusBtn = within(header).getByRole('button', {
+      name: /projector focus/i,
+    })
+    expect(restoredFocusBtn).toHaveAttribute('aria-pressed', 'false')
+    const restoredRail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    expect(restoredRail).toBeInTheDocument()
+    expect(within(restoredRail).getByText(/session pick log \(1\)/i)).toBeInTheDocument()
+    expect(within(restoredRail).getByText('+1 Good try')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^set default$/i })).toBeInTheDocument()
+
+    // Returning to 6-Mode grid hides the Projector Focus toggle again
+    await user.click(screen.getByRole('button', { name: /all 6 modes/i }))
+    expect(
+      screen.queryByRole('button', { name: /projector focus/i }),
+    ).not.toBeInTheDocument()
+  }, 15_000)
 })
