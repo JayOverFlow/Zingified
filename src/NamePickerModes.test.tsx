@@ -678,6 +678,7 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
       name: /live fairness pool and rules/i,
     })
     expect(within(rail).getByText(/up next · round 1 \(2\)/i)).toBeInTheDocument()
+    await user.click(within(rail).getByRole('button', { name: /show all \(3\)/i }))
     expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
 
     firstRender.unmount()
