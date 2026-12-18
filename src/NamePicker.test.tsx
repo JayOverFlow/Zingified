@@ -409,6 +409,8 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(rail).getByRole('button', { name: /bench maya lin/i })).toBeInTheDocument()
     expect(within(rail).getByRole('button', { name: /bench leo patel/i })).toBeInTheDocument()
     expect(within(rail).getByLabelText(/late \(eligible\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/0 picked · 1 skipped/i)).toBeInTheDocument()
+    await user.click(within(rail).getByRole('button', { name: /show all \(3\)/i }))
     expect(within(rail).getByText(/skipped \(1 absent · 0 benched\)/i)).toBeInTheDocument()
     expect(within(rail).getByText(/zoe diaz \(absent\)/i)).toBeInTheDocument()
 
@@ -462,6 +464,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const rail = screen.getByRole('complementary', {
       name: /live fairness pool and rules/i,
     })
+    expect(within(rail).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument()
 
     // Pick both eligible Students -> completes Round 1
     await user.click(screen.getByRole('button', { name: /pull lever/i }))
@@ -481,6 +484,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await user.click(within(spC).getByRole('button', { name: /close winner spotlight/i }))
 
     expect(within(rail).getByText(/up next · round 2 \(1\)/i)).toBeInTheDocument()
+    await user.click(within(rail).getByRole('button', { name: /show all \(2\)/i }))
     expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
 
     // Manual New Round resets to Round 3
@@ -584,6 +588,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const rail = screen.getByRole('complementary', {
       name: /live fairness pool and rules/i,
     })
+    expect(within(rail).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument()
 
     // Defaults to Normal 4s
     const normalBtn = within(rail).getByRole('button', { name: 'Normal 4s' })
@@ -769,6 +774,97 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await user2.click(screen.getByRole('button', { name: /pull lever/i }))
     expect(await screen.findByText('LOCKED!')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('collapses Live Pool card to first 5 Up Next Students by default with summary counts and expands/collapses cleanly', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    const roster = [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+      'Zoe Diaz',
+      'Samir Khan',
+      'Nora Wu',
+      'Eli Brooks',
+      'Tessa Vance',
+    ]
+    await setupClassWithStudents(user, 'Period 5 — Biology', roster)
+    await openSlotStage(user)
+
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+
+    // Collapsed by default: shows Up Next header count (8), first 5 Students only, compact summary, and Show all (8)
+    expect(within(rail).getByText(/up next · round 1 \(8\)/i)).toBeInTheDocument()
+    for (const name of roster.slice(0, 5)) {
+      expect(
+        within(rail).getByRole('button', { name: new RegExp(`bench ${name}`, 'i') }),
+      ).toBeInTheDocument()
+    }
+    for (const name of roster.slice(5)) {
+      expect(
+        within(rail).queryByRole('button', { name: new RegExp(`bench ${name}`, 'i') }),
+      ).not.toBeInTheDocument()
+    }
+    expect(within(rail).getByText(/0 picked · 0 skipped/i)).toBeInTheDocument()
+    expect(within(rail).queryByText(/picked this round/i)).not.toBeInTheDocument()
+
+    const showAllBtn = within(rail).getByRole('button', { name: /show all \(8\)/i })
+    expect(showAllBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // Expand -> reveals all 8 Up Next Students + Picked This Round section
+    await user.click(showAllBtn)
+    const showLessBtn = within(rail).getByRole('button', { name: /show less/i })
+    expect(showLessBtn).toHaveAttribute('aria-expanded', 'true')
+    for (const name of roster) {
+      expect(
+        within(rail).getByRole('button', { name: new RegExp(`bench ${name}`, 'i') }),
+      ).toBeInTheDocument()
+    }
+    expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
+
+    // Bench Tessa Vance, then collapse -> back to 5-Student compact view with 0 picked · 1 skipped
+    await user.click(within(rail).getByRole('button', { name: /bench tessa vance/i }))
+    await user.click(within(rail).getByRole('button', { name: /show less/i }))
+
+    expect(within(rail).getByText(/up next · round 1 \(7\)/i)).toBeInTheDocument()
+    expect(
+      within(rail).queryByRole('button', { name: /bench nora wu/i }),
+    ).not.toBeInTheDocument()
+    expect(within(rail).getByText(/0 picked · 1 skipped/i)).toBeInTheDocument()
+    expect(within(rail).queryByText(/skipped \(0 absent/i)).not.toBeInTheDocument()
+
+    // Pick 1 Student while collapsed -> summary updates to 1 picked · 1 skipped, still max 5 Up Next chips
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    await user.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    expect(within(rail).getByText(/up next · round 1 \(6\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/1 picked · 1 skipped/i)).toBeInTheDocument()
+    expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(5)
+
+    // Expand -> full Picked This Round & Skipped sections with working 1-click return & un-bench
+    await user.click(within(rail).getByRole('button', { name: /show all \(8\)/i }))
+    expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/skipped \(0 absent · 1 benched\)/i)).toBeInTheDocument()
+    expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(6)
+
+    await user.click(
+      within(rail).getByRole('button', { name: new RegExp(`return ${winnerName} to pool`, 'i') }),
+    )
+    await user.click(within(rail).getByRole('button', { name: /un-bench tessa vance/i }))
+    expect(within(rail).getByText(/up next · round 1 \(8\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
+
+    // Collapse again -> returns to compact 5-Student summary view
+    await user.click(within(rail).getByRole('button', { name: /show less/i }))
+    expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(5)
+    expect(within(rail).getByText(/0 picked · 0 skipped/i)).toBeInTheDocument()
   }, 15_000)
 
   it('toggles Projector Focus from the header only on a Mode stage, hiding/restoring the right rail and Set Default while picking still works', async () => {
