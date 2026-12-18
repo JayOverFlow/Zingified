@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { clampSuspenseDuration } from '../../model/picker'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
@@ -31,6 +32,7 @@ export function SlotMachineMode({
   phase,
   muted,
   reducedMotion,
+  suspenseDurationSec,
   onTrigger,
   onRevealComplete,
 }: PickerModeStageProps) {
@@ -46,6 +48,8 @@ export function SlotMachineMode({
   mutedRef.current = muted
   const eligibleRef = useRef(eligible)
   eligibleRef.current = eligible
+  const suspenseDurationSecRef = useRef(suspenseDurationSec)
+  suspenseDurationSecRef.current = suspenseDurationSec
 
   useEffect(() => {
     if (phase === 'idle') {
@@ -85,15 +89,22 @@ export function SlotMachineMode({
     }
 
     const totalSteps = 26
+    const rawDelays = Array.from(
+      { length: totalSteps },
+      (_, i) => 52 + Math.pow((i + 1) / totalSteps, 3) * 230,
+    )
+    const rawTotal = rawDelays.reduce((sum, d) => sum + d, 0)
+    const targetMs = clampSuspenseDuration(suspenseDurationSecRef.current) * 1000
+    const revealDelay = 180
+    const scale = (targetMs - revealDelay) / rawTotal
     const startIndex =
       (winnerIndex - totalSteps + pool.length * 10) % pool.length
     const timers: number[] = []
-    let cumulativeMs = 0
+    let cumulativeRaw = 0
 
     for (let step = 1; step <= totalSteps; step++) {
-      const progress = step / totalSteps
-      const delay = Math.round(52 + Math.pow(progress, 3) * 230)
-      cumulativeMs += delay
+      cumulativeRaw += rawDelays[step - 1]
+      const scheduledMs = Math.round(cumulativeRaw * scale)
 
       const t = window.setTimeout(() => {
         const idx = (startIndex + step) % pool.length
@@ -110,10 +121,10 @@ export function SlotMachineMode({
               playPickerSound('reveal', mutedRef.current)
               onRevealCompleteRef.current()
             }
-          }, 180)
+          }, revealDelay)
           timers.push(revealTimer)
         }
-      }, cumulativeMs)
+      }, scheduledMs)
 
       timers.push(t)
     }

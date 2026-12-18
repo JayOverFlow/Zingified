@@ -80,6 +80,28 @@ export const PICKER_MODES: readonly PickerModeDef[] = [
   },
 ] as const
 
+export const MIN_SUSPENSE_DURATION_SEC = 2
+export const MAX_SUSPENSE_DURATION_SEC = 10
+export const DEFAULT_SUSPENSE_DURATION_SEC = 4
+
+export const SUSPENSE_DURATION_PRESETS = [
+  { label: 'Fast', seconds: 2 },
+  { label: 'Normal', seconds: 4 },
+  { label: 'Suspense', seconds: 6 },
+  { label: 'Drama', seconds: 9 },
+] as const
+
+/** Clamp a raw Suspense Duration value to 2s–10s, defaulting to 4s when invalid. */
+export function clampSuspenseDuration(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_SUSPENSE_DURATION_SEC
+  }
+  return Math.min(
+    MAX_SUSPENSE_DURATION_SEC,
+    Math.max(MIN_SUSPENSE_DURATION_SEC, Math.round(value)),
+  )
+}
+
 const VALID_MODE_IDS = new Set<PickerModeId>(PICKER_MODES.map((m) => m.id))
 
 export function getModeDef(id: PickerModeId): PickerModeDef {
@@ -129,6 +151,7 @@ export function getPickerToolSlot(cls: Classroom): PickerToolSlot {
     pickedIds: sanitizeIdList(record.pickedIds, validIds),
     excludedIds: sanitizeIdList(record.excludedIds, validIds),
     roundNumber,
+    suspenseDurationSec: clampSuspenseDuration(record.suspenseDurationSec),
   }
 }
 
@@ -137,6 +160,7 @@ export function updatePickerToolSlot(
   patch: Partial<PickerToolSlot>,
 ): Classroom {
   const next: PickerToolSlot = { ...getPickerToolSlot(cls), ...patch }
+  next.suspenseDurationSec = clampSuspenseDuration(next.suspenseDurationSec)
   return {
     ...cls,
     toolSlots: {

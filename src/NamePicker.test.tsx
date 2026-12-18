@@ -83,6 +83,12 @@ async function openNamePicker(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(dock).getByRole('button', { name: /name picker/i }))
 }
 
+async function openSlotStage(user: ReturnType<typeof userEvent.setup>) {
+  await openNamePicker(user)
+  const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+  await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+}
+
 describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot Machine', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -551,4 +557,192 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(saved.classes[0].pointAwards).toHaveLength(0)
     expect(within(spotlight).queryByRole('button', { name: /undo \+/i })).not.toBeInTheDocument()
   })
+
+  it('supports Suspense Duration presets, fine slider/stepper (2s–10s), and clamps invalid stored values', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel'])
+    await openSlotStage(user)
+
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+
+    // Defaults to Normal 4s
+    const normalBtn = within(rail).getByRole('button', { name: 'Normal 4s' })
+    expect(normalBtn).toHaveAttribute('aria-pressed', 'true')
+    const slider = within(rail).getByRole('slider', {
+      name: /suspense duration \(seconds\)/i,
+    })
+    expect(slider).toHaveValue('4')
+    expect(within(rail).getByText('4s')).toBeInTheDocument()
+
+    // Presets update active button, slider, and readout
+    for (const preset of ['Fast 2s', 'Suspense 6s', 'Drama 9s']) {
+      const btn = within(rail).getByRole('button', { name: preset })
+      await user.click(btn)
+      expect(btn).toHaveAttribute('aria-pressed', 'true')
+      const expectedSec = preset.match(/(\d+)s/)![1]
+      expect(slider).toHaveValue(expectedSec)
+      expect(within(rail).getByText(`${expectedSec}s`)).toBeInTheDocument()
+    }
+
+    // Fine stepper clamps at 10s (max) and 2s (min)
+    const incBtn = within(rail).getByRole('button', { name: /increase suspense duration/i })
+    const decBtn = within(rail).getByRole('button', { name: /decrease suspense duration/i })
+
+    await user.click(incBtn) // 9 -> 10
+    expect(slider).toHaveValue('10')
+    expect(within(rail).getByText('10s')).toBeInTheDocument()
+    expect(incBtn).toBeDisabled()
+
+    // Slider input adjusts directly
+    fireEvent.change(slider, { target: { value: '3' } })
+    expect(slider).toHaveValue('3')
+    expect(within(rail).getByText('3s')).toBeInTheDocument()
+
+    await user.click(decBtn) // 3 -> 2
+    expect(slider).toHaveValue('2')
+    expect(within(rail).getByText('2s')).toBeInTheDocument()
+    expect(decBtn).toBeDisabled()
+    expect(within(rail).getByRole('button', { name: 'Fast 2s' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    // Invalid persisted values in localStorage clamp to 2s–10s on load
+    firstRender.unmount()
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    stored.classes[0].toolSlots.picker.suspenseDurationSec = 99
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
+
+    const secondRender = render(<App />)
+    await openSlotStage(user)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('10')
+
+    secondRender.unmount()
+    stored.classes[0].toolSlots.picker.suspenseDurationSec = 0
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
+
+    render(<App />)
+    await openSlotStage(user)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('2')
+  }, 15_000)
+
+  it('persists Suspense Duration per Class across Class switches and remounts', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel'])
+    await setupClassWithStudents(user, 'Period 4 — History', ['Samir Khan', 'Nora Wu'])
+
+    const classSelect = screen.getByLabelText(/active class/i)
+    const period2Id = Array.from(classSelect.querySelectorAll('option')).find((o) =>
+      o.textContent?.includes('Period 2'),
+    )!.value
+    const period4Id = Array.from(classSelect.querySelectorAll('option')).find((o) =>
+      o.textContent?.includes('Period 4'),
+    )!.value
+
+    // Set Period 2 -> Drama 9s
+    await user.selectOptions(classSelect, period2Id)
+    await openSlotStage(user)
+    await user.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('9')
+
+    // Switch to Period 4 -> defaults to 4s, set Fast 2s
+    await user.selectOptions(screen.getByLabelText(/active class/i), period4Id)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('4')
+    await user.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('2')
+
+    // Switch back to Period 2 -> retains 9s
+    await user.selectOptions(screen.getByLabelText(/active class/i), period2Id)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('9')
+
+    // Remount -> both Classes retain their persisted Suspense Duration
+    firstRender.unmount()
+    render(<App />)
+    await openSlotStage(user)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('9')
+
+    await user.selectOptions(screen.getByLabelText(/active class/i), period4Id)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('2')
+  }, 15_000)
+
+  it('scales Slot Machine roll completion by Suspense Duration and still reveals instantly under prefers-reduced-motion', async () => {
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel', 'Zoe Diaz'])
+    await openSlotStage(user)
+
+    const stage = screen.getByRole('region', { name: /slot machine stage/i })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    // Fast 2s: still running at 1000ms, completes by 2100ms
+    fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /pull lever/i }))
+    expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1100)
+    })
+    expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
+    fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Drama 9s: still running at 4500ms, completes by 9100ms
+    fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /pull lever/i }))
+
+    act(() => {
+      vi.advanceTimersByTime(4500)
+    })
+    expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(4600)
+    })
+    expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+
+    // With prefers-reduced-motion: true, Drama 9s still reveals instantaneously
+    vi.useRealTimers()
+    firstRender.unmount()
+    installReducedMotionMock(true)
+    const user2 = userEvent.setup()
+    render(<App />)
+
+    await openSlotStage(user2)
+    expect(
+      screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
+    ).toHaveValue('9')
+    await user2.click(screen.getByRole('button', { name: /pull lever/i }))
+    expect(await screen.findByText('LOCKED!')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
 })

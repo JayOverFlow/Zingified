@@ -3,6 +3,7 @@ import { ArrowLeft, Star, UserX } from 'lucide-react'
 import { prefersReducedMotion, shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
   PICKER_MODES,
+  clampSuspenseDuration,
   getModeDef,
   getPickerPoolSnapshot,
   getPickerToolSlot,
@@ -191,6 +192,11 @@ export function NamePickerTool({
 
   const toggleSkipCountsAsPicked = () => {
     onUpdateSlot({ skipCountsAsPicked: !slot.skipCountsAsPicked })
+    playPickerSound('tap', muted)
+  }
+
+  const setSuspenseDuration = (seconds: number) => {
+    onUpdateSlot({ suspenseDurationSec: clampSuspenseDuration(seconds) })
     playPickerSound('tap', muted)
   }
 
@@ -410,6 +416,7 @@ export function NamePickerTool({
               phase={phase}
               muted={muted}
               reducedMotion={reducedMotion}
+              suspenseDurationSec={slot.suspenseDurationSec}
               onTrigger={startPick}
               onRevealComplete={completeReveal}
             />
@@ -425,6 +432,7 @@ export function NamePickerTool({
           onToggleFairNoRepeat={toggleFairNoRepeat}
           onToggleSkipAbsent={toggleSkipAbsent}
           onToggleSkipCountsAsPicked={toggleSkipCountsAsPicked}
+          onChangeSuspenseDuration={setSuspenseDuration}
           onToggleStudentExcluded={toggleStudentExcluded}
           onReturnStudentToPool={returnStudentToPool}
         />
