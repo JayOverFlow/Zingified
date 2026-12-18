@@ -173,15 +173,18 @@ export function FairnessPoolRail({
             <Minus className="h-4 w-4" aria-hidden="true" />
           </button>
 
+          <label htmlFor="picker-suspense-slider" className="sr-only">
+            Suspense Duration (seconds)
+          </label>
           <input
+            id="picker-suspense-slider"
             type="range"
             min={MIN_SUSPENSE_DURATION_SEC}
             max={MAX_SUSPENSE_DURATION_SEC}
             step={1}
             value={slot.suspenseDurationSec}
-            aria-label="Suspense Duration (seconds)"
             onChange={(e) => onChangeSuspenseDuration(Number(e.target.value))}
-            className="h-2 flex-1 cursor-pointer accent-[#2563EB]"
+            className="min-h-11 flex-1 cursor-pointer accent-[#2563EB]"
           />
 
           <button

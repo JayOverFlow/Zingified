@@ -83,6 +83,12 @@ async function openNamePicker(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(dock).getByRole('button', { name: /name picker/i }))
 }
 
+async function openSlotStage(user: ReturnType<typeof userEvent.setup>) {
+  await openNamePicker(user)
+  const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
+  await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+}
+
 describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot Machine', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -557,9 +563,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const firstRender = render(<App />)
 
     await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel'])
-    await openNamePicker(user)
-    const slotCard = screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!
-    await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
+    await openSlotStage(user)
 
     const rail = screen.getByRole('complementary', {
       name: /live fairness pool and rules/i,
@@ -614,13 +618,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
 
     const secondRender = render(<App />)
-    await openNamePicker(user)
-    await user.click(
-      within(screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!).getByRole(
-        'button',
-        { name: /open stage/i },
-      ),
-    )
+    await openSlotStage(user)
     expect(
       screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
     ).toHaveValue('10')
@@ -630,13 +628,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
 
     render(<App />)
-    await openNamePicker(user)
-    await user.click(
-      within(screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!).getByRole(
-        'button',
-        { name: /open stage/i },
-      ),
-    )
+    await openSlotStage(user)
     expect(
       screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
     ).toHaveValue('2')
@@ -659,13 +651,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
 
     // Set Period 2 -> Drama 9s
     await user.selectOptions(classSelect, period2Id)
-    await openNamePicker(user)
-    await user.click(
-      within(screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!).getByRole(
-        'button',
-        { name: /open stage/i },
-      ),
-    )
+    await openSlotStage(user)
     await user.click(screen.getByRole('button', { name: 'Drama 9s' }))
     expect(
       screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
@@ -690,13 +676,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     // Remount -> both Classes retain their persisted Suspense Duration
     firstRender.unmount()
     render(<App />)
-    await openNamePicker(user)
-    await user.click(
-      within(screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!).getByRole(
-        'button',
-        { name: /open stage/i },
-      ),
-    )
+    await openSlotStage(user)
     expect(
       screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
     ).toHaveValue('9')
@@ -713,13 +693,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const firstRender = render(<App />)
 
     await setupClassWithStudents(user, 'Period 2 — Math', ['Maya Lin', 'Leo Patel', 'Zoe Diaz'])
-    await openNamePicker(user)
-    await user.click(
-      within(screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!).getByRole(
-        'button',
-        { name: /open stage/i },
-      ),
-    )
+    await openSlotStage(user)
 
     const stage = screen.getByRole('region', { name: /slot machine stage/i })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -763,13 +737,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const user2 = userEvent.setup()
     render(<App />)
 
-    await openNamePicker(user2)
-    await user2.click(
-      within(screen.getByRole('heading', { name: 'Slot Machine' }).closest('article')!).getByRole(
-        'button',
-        { name: /open stage/i },
-      ),
-    )
+    await openSlotStage(user2)
     expect(
       screen.getByRole('slider', { name: /suspense duration \(seconds\)/i }),
     ).toHaveValue('9')
