@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { clampSuspenseDuration } from '../../model/picker'
 import { playPickerSound } from '../../model/pickerSound'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerModeStageProps } from './types'
+import { firstName, usePickerStageRefs, type PickerModeStageProps } from './types'
 
 const CAPSULE_COLORS = [
   '#2563EB', // Cobalt
@@ -57,13 +57,12 @@ export function GachaCapsuleMode({
   const [chuteProgress, setChuteProgress] = useState(0)
   const [shakeTick, setShakeTick] = useState(0)
 
-  const completedRef = useRef(false)
-  const mutedRef = useRef(muted)
-  mutedRef.current = muted
-  const onRevealCompleteRef = useRef(onRevealComplete)
-  onRevealCompleteRef.current = onRevealComplete
-  const suspenseDurationSecRef = useRef(suspenseDurationSec)
-  suspenseDurationSecRef.current = suspenseDurationSec
+  const {
+    mutedRef,
+    suspenseDurationSecRef,
+    resetRevealGuard,
+    finishReveal,
+  } = usePickerStageRefs(muted, suspenseDurationSec, onRevealComplete)
 
   useEffect(() => {
     if (phase === 'idle') {
@@ -75,20 +74,14 @@ export function GachaCapsuleMode({
     }
     if (phase !== 'running' || !winner) return
 
-    completedRef.current = false
+    resetRevealGuard()
     setCapsuleColor(getCapsuleColor(winner.id))
 
     if (reducedMotion) {
       setCrankSpinMs(0)
       setCrankAngle((a) => a + 360)
       setStage('open')
-      const t = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, 20)
+      const t = window.setTimeout(finishReveal, 20)
       return () => window.clearTimeout(t)
     }
 
@@ -158,13 +151,7 @@ export function GachaCapsuleMode({
       playPickerSound('flip', mutedRef.current)
     }, openAt)
 
-    const doneTimer = window.setTimeout(() => {
-      if (!completedRef.current) {
-        completedRef.current = true
-        playPickerSound('reveal', mutedRef.current)
-        onRevealCompleteRef.current()
-      }
-    }, targetMs)
+    const doneTimer = window.setTimeout(finishReveal, targetMs)
 
     return () => {
       window.clearInterval(tumbleInterval)

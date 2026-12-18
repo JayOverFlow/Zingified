@@ -4,7 +4,7 @@ import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
 
-import type { PickerModeStageProps } from './types'
+import { usePickerStageRefs, type PickerModeStageProps } from './types'
 
 export type { PickerPhase } from './types'
 
@@ -41,15 +41,14 @@ export function SlotMachineMode({
   )
   const [stepPulse, setStepPulse] = useState(0)
   const [leverPulled, setLeverPulled] = useState(false)
-  const completedRef = useRef(false)
-  const onRevealCompleteRef = useRef(onRevealComplete)
-  onRevealCompleteRef.current = onRevealComplete
-  const mutedRef = useRef(muted)
-  mutedRef.current = muted
+  const {
+    mutedRef,
+    suspenseDurationSecRef,
+    resetRevealGuard,
+    finishReveal,
+  } = usePickerStageRefs(muted, suspenseDurationSec, onRevealComplete)
   const eligibleRef = useRef(eligible)
   eligibleRef.current = eligible
-  const suspenseDurationSecRef = useRef(suspenseDurationSec)
-  suspenseDurationSecRef.current = suspenseDurationSec
 
   useEffect(() => {
     if (phase === 'idle') {
@@ -61,7 +60,7 @@ export function SlotMachineMode({
   useEffect(() => {
     if (phase !== 'running' || !winner) return
 
-    completedRef.current = false
+    resetRevealGuard()
     if (!reducedMotion) {
       setLeverPulled(true)
     }
@@ -75,13 +74,7 @@ export function SlotMachineMode({
 
     if (reducedMotion) {
       setRows(getTriplet(winnerIndex, pool))
-      const t = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, 20)
+      const t = window.setTimeout(finishReveal, 20)
       return () => {
         window.clearTimeout(leverTimer)
         window.clearTimeout(t)
@@ -116,13 +109,7 @@ export function SlotMachineMode({
           playPickerSound('tick', mutedRef.current, step % 5)
         } else {
           playPickerSound('clunk', mutedRef.current, 2)
-          const revealTimer = window.setTimeout(() => {
-            if (!completedRef.current) {
-              completedRef.current = true
-              playPickerSound('reveal', mutedRef.current)
-              onRevealCompleteRef.current()
-            }
-          }, revealDelay)
+          const revealTimer = window.setTimeout(finishReveal, revealDelay)
           timers.push(revealTimer)
         }
       }, scheduledMs)

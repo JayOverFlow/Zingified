@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { clampSuspenseDuration } from '../../model/picker'
+import {
+  clampSuspenseDuration,
+  getActiveDisplayStudents,
+} from '../../model/picker'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerModeStageProps } from './types'
+import { firstName, usePickerStageRefs, type PickerModeStageProps } from './types'
 
 type ClawStage = 'idle' | 'gliding' | 'dropping' | 'grabbing' | 'hoisting' | 'caught'
 
@@ -38,19 +41,6 @@ interface PileLayout {
   nameClass: string
   rowGapClass: string
   pileGapClass: string
-}
-
-function buildBinStudents(
-  remaining: Student[],
-  eligible: Student[],
-  winner: Student | null,
-  includeWinner: boolean,
-): Student[] {
-  const base = remaining.length > 0 ? [...remaining] : [...eligible]
-  if (includeWinner && winner && !base.some((s) => s.id === winner.id)) {
-    base.push(winner)
-  }
-  return base
 }
 
 /**
@@ -184,7 +174,7 @@ export function ClawMachineMode({
   onRevealComplete,
 }: PickerModeStageProps) {
   const liveBin = useMemo(
-    () => buildBinStudents(remaining, eligible, winner, phase !== 'idle'),
+    () => getActiveDisplayStudents(remaining, eligible, winner, phase !== 'idle'),
     [remaining, eligible, winner, phase],
   )
   const [lockedBin, setLockedBin] = useState<Student[] | null>(null)
@@ -201,17 +191,16 @@ export function ClawMachineMode({
     hoist: 650,
   })
 
-  const completedRef = useRef(false)
-  const mutedRef = useRef(muted)
-  mutedRef.current = muted
-  const onRevealCompleteRef = useRef(onRevealComplete)
-  onRevealCompleteRef.current = onRevealComplete
+  const {
+    mutedRef,
+    suspenseDurationSecRef,
+    resetRevealGuard,
+    finishReveal,
+  } = usePickerStageRefs(muted, suspenseDurationSec, onRevealComplete)
   const remainingRef = useRef(remaining)
   remainingRef.current = remaining
   const eligibleRef = useRef(eligible)
   eligibleRef.current = eligible
-  const suspenseDurationSecRef = useRef(suspenseDurationSec)
-  suspenseDurationSecRef.current = suspenseDurationSec
 
   useEffect(() => {
     if (phase === 'idle') {
@@ -225,7 +214,7 @@ export function ClawMachineMode({
 
     if (phase !== 'running' || !winner) return
 
-    const activeBin = buildBinStudents(
+    const activeBin = getActiveDisplayStudents(
       remainingRef.current,
       eligibleRef.current,
       winner,
@@ -238,20 +227,14 @@ export function ClawMachineMode({
       dropCableLen: 180,
     }
 
-    completedRef.current = false
+    resetRevealGuard()
 
     if (reducedMotion) {
       setClawX(winnerSlot.x)
       setCableLen(28)
       setClawsClosed(true)
       setStage('caught')
-      const t = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, 20)
+      const t = window.setTimeout(finishReveal, 20)
       return () => window.clearTimeout(t)
     }
 
@@ -350,11 +333,7 @@ export function ClawMachineMode({
     timers.push(
       window.setTimeout(() => {
         setStage('caught')
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
+        finishReveal()
       }, totalMs),
     )
 

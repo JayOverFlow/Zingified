@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { clampSuspenseDuration } from '../../model/picker'
+import {
+  clampSuspenseDuration,
+  getActiveDisplayStudents,
+} from '../../model/picker'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerModeStageProps } from './types'
+import { firstName, usePickerStageRefs, type PickerModeStageProps } from './types'
 
 // Zero-yellow Electric Cobalt neo-brutalist slice palette.
 const SLICE_PALETTE = [
@@ -42,19 +45,6 @@ function describeSlice(
   return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`
 }
 
-function buildFullWheelSlices(
-  remaining: Student[],
-  eligible: Student[],
-  winner: Student | null,
-  includeWinner: boolean,
-): Student[] {
-  const base = remaining.length > 0 ? [...remaining] : [...eligible]
-  if (includeWinner && winner && !base.some((s) => s.id === winner.id)) {
-    base.unshift(winner)
-  }
-  return base
-}
-
 function getSliceColor(index: number, total: number) {
   let idx = index % SLICE_PALETTE.length
   // Avoid adjacent identical colors across the 0 / N-1 seam
@@ -70,7 +60,9 @@ function formatSliceLabel(student: Student, count: number): string {
   return name.length > maxLen ? `${name.slice(0, maxLen - 1)}…` : name
 }
 
-function computeSliceFontSize(count: number, maxSize = 17, minSize = 8.5): number {
+function computeSliceFontSize(count: number): number {
+  const maxSize = 17
+  const minSize = 8.5
   if (count <= 8) return maxSize
   const chord = 2 * 145 * Math.sin(Math.PI / count)
   return Math.max(minSize, Math.min(maxSize, Math.floor(chord * 0.36 * 2) / 2))
@@ -95,7 +87,7 @@ export function SpinWheelMode({
   onRevealComplete,
 }: PickerModeStageProps) {
   const liveSlices = useMemo(
-    () => buildFullWheelSlices(remaining, eligible, winner, phase !== 'idle'),
+    () => getActiveDisplayStudents(remaining, eligible, winner, phase !== 'idle'),
     [remaining, eligible, winner, phase],
   )
   const [lockedSlices, setLockedSlices] = useState<Student[] | null>(null)
@@ -107,13 +99,12 @@ export function SpinWheelMode({
 
   const rotRef = useRef(0)
   const rafRef = useRef<number | null>(null)
-  const completedRef = useRef(false)
-  const mutedRef = useRef(muted)
-  mutedRef.current = muted
-  const onRevealCompleteRef = useRef(onRevealComplete)
-  onRevealCompleteRef.current = onRevealComplete
-  const suspenseDurationSecRef = useRef(suspenseDurationSec)
-  suspenseDurationSecRef.current = suspenseDurationSec
+  const {
+    mutedRef,
+    suspenseDurationSecRef,
+    resetRevealGuard,
+    finishReveal,
+  } = usePickerStageRefs(muted, suspenseDurationSec, onRevealComplete)
 
   const isRunning = phase === 'running'
 
@@ -125,11 +116,11 @@ export function SpinWheelMode({
     }
     if (phase !== 'running' || !winner) return
 
-    const activeSlices = buildFullWheelSlices(remaining, eligible, winner, true)
+    const activeSlices = getActiveDisplayStudents(remaining, eligible, winner, true)
     setLockedSlices(activeSlices)
     if (activeSlices.length === 0) return
 
-    completedRef.current = false
+    resetRevealGuard()
     const sliceAngle = 360 / activeSlices.length
     const winnerIndex = Math.max(
       0,
@@ -149,13 +140,7 @@ export function SpinWheelMode({
       rotRef.current = target
       setRotation(target)
       setFlapperTilt(0)
-      const t = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, 20)
+      const t = window.setTimeout(finishReveal, 20)
       return () => window.clearTimeout(t)
     }
 
@@ -185,11 +170,9 @@ export function SpinWheelMode({
 
       if (t < 1) {
         rafRef.current = requestAnimationFrame(step)
-      } else if (!completedRef.current) {
-        completedRef.current = true
+      } else {
         setFlapperTilt(0)
-        playPickerSound('reveal', mutedRef.current)
-        onRevealCompleteRef.current()
+        finishReveal()
       }
     }
 
@@ -225,7 +208,7 @@ export function SpinWheelMode({
 
   const count = Math.max(1, slices.length)
   const sliceAngle = 360 / count
-  const fontSize = computeSliceFontSize(count, 17, 8.5)
+  const fontSize = computeSliceFontSize(count)
   const strokeW = count > 28 ? 1.5 : count > 16 ? 2.2 : 3.2
   const activeIndex = getActiveSliceIndex(rotation, slices.length)
   const activeStudent = slices[activeIndex] ?? null

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Flag } from 'lucide-react'
-import { clampSuspenseDuration } from '../../model/picker'
+import {
+  clampSuspenseDuration,
+  getActiveDisplayStudents,
+} from '../../model/picker'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerModeStageProps } from './types'
+import { firstName, usePickerStageRefs, type PickerModeStageProps } from './types'
 
 const LANE_COLORS = [
   '#2563EB', // Cobalt
@@ -70,28 +73,6 @@ function getCountdownBadgeClass(cue: CountdownCue): string {
   }
 }
 
-function buildRaceContenders(
-  remaining: Student[],
-  eligible: Student[],
-  winner: Student | null,
-  includeWinner: boolean,
-): Student[] {
-  const source = remaining.length > 0 ? remaining : eligible
-  const picked: Student[] = []
-  const seen = new Set<string>()
-  if (includeWinner && winner) {
-    picked.push(winner)
-    seen.add(winner.id)
-  }
-  for (const student of source) {
-    if (!seen.has(student.id)) {
-      seen.add(student.id)
-      picked.push(student)
-    }
-  }
-  return picked.sort((a, b) => a.id.localeCompare(b.id))
-}
-
 export function StudentRaceMode({
   eligible,
   remaining,
@@ -104,7 +85,10 @@ export function StudentRaceMode({
   onRevealComplete,
 }: PickerModeStageProps) {
   const liveContenders = useMemo(
-    () => buildRaceContenders(remaining, eligible, winner, phase !== 'idle'),
+    () =>
+      getActiveDisplayStudents(remaining, eligible, winner, phase !== 'idle').sort(
+        (a, b) => a.id.localeCompare(b.id),
+      ),
     [remaining, eligible, winner, phase],
   )
   const [lockedContenders, setLockedContenders] = useState<Student[] | null>(
@@ -116,13 +100,12 @@ export function StudentRaceMode({
   const [positions, setPositions] = useState<Record<string, number>>({})
   const [countdown, setCountdown] = useState<CountdownCue | null>(null)
   const rafRef = useRef<number | null>(null)
-  const completedRef = useRef(false)
-  const mutedRef = useRef(muted)
-  mutedRef.current = muted
-  const onRevealCompleteRef = useRef(onRevealComplete)
-  onRevealCompleteRef.current = onRevealComplete
-  const suspenseDurationSecRef = useRef(suspenseDurationSec)
-  suspenseDurationSecRef.current = suspenseDurationSec
+  const {
+    mutedRef,
+    suspenseDurationSecRef,
+    resetRevealGuard,
+    finishReveal,
+  } = usePickerStageRefs(muted, suspenseDurationSec, onRevealComplete)
 
   useEffect(() => {
     if (phase === 'idle') {
@@ -136,11 +119,13 @@ export function StudentRaceMode({
 
     if (phase !== 'running' || !winner) return
 
-    const active = buildRaceContenders(remaining, eligible, winner, true)
+    const active = getActiveDisplayStudents(remaining, eligible, winner, true).sort(
+      (a, b) => a.id.localeCompare(b.id),
+    )
     setLockedContenders(active)
     if (active.length === 0) return
 
-    completedRef.current = false
+    resetRevealGuard()
 
     if (reducedMotion) {
       setCountdown(null)
@@ -149,13 +134,7 @@ export function StudentRaceMode({
         done[c.id] = c.id === winner.id ? 100 : 72 + ((idx * 5) % 16)
       })
       setPositions(done)
-      const t = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, 20)
+      const t = window.setTimeout(finishReveal, 20)
       return () => window.clearTimeout(t)
     }
 
@@ -219,10 +198,8 @@ export function StudentRaceMode({
 
         if (t < 1) {
           rafRef.current = requestAnimationFrame(step)
-        } else if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
+        } else {
+          finishReveal()
         }
       }
 

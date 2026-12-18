@@ -208,6 +208,23 @@ export function getPickerPoolSnapshot(
   return { absent, excluded, eligible, pickedInRound, remaining }
 }
 
+/**
+ * Return the active display list for a picker mode (`remaining` when non-empty, else `eligible`),
+ * ensuring `winner` stays present when `includeWinner` is true (e.g. during/after a pick).
+ */
+export function getActiveDisplayStudents(
+  remaining: Student[],
+  eligible: Student[],
+  winner: Student | null,
+  includeWinner = winner !== null,
+): Student[] {
+  const base = remaining.length > 0 ? [...remaining] : [...eligible]
+  if (includeWinner && winner && !base.some((s) => s.id === winner.id)) {
+    base.push(winner)
+  }
+  return base
+}
+
 export type PickOutcome = 'nailed' | 'good' | 'skip'
 
 export interface PickHistoryItem {

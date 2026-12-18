@@ -427,21 +427,30 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     expect(within(stage).getByRole('button', { name: /^shuffle$/i })).toBeEnabled()
     expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
 
-    // Step 1 -> Step 2: Pick card #4 -> focus modal opens with Reveal Card & Choose Other Card
+    // Step 1 -> Step 2: Pick card #4 -> native <dialog> focus modal opens with Reveal Card & Choose Other Card
     fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?4/i }))
     const focusModal = within(stage).getByRole('dialog', { name: /card #4/i })
+    expect(focusModal.tagName).toBe('DIALOG')
     expect(focusModal.className).toMatch(/bg-black\/45/)
-    expect(within(focusModal).getByRole('button', { name: /reveal card/i })).toBeInTheDocument()
-    expect(
-      within(focusModal).getByRole('button', { name: /choose other card/i }),
-    ).toBeInTheDocument()
+    const revealBtn = within(focusModal).getByRole('button', { name: /reveal card/i })
+    const chooseOtherBtn = within(focusModal).getByRole('button', { name: /choose other card/i })
+    expect(revealBtn.className).toMatch(/rounded-md/)
+    expect(revealBtn.className).toMatch(/border-2/)
+    expect(chooseOtherBtn.className).toMatch(/rounded-md/)
+    expect(chooseOtherBtn.className).toMatch(/border-2/)
     expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
 
-    // Choose Other Card returns card to table so class can pick another card
-    fireEvent.click(within(focusModal).getByRole('button', { name: /choose other card/i }))
+    // Esc (native dialog cancel) returns focused card to table
+    fireEvent(focusModal, new Event('cancel', { cancelable: true }))
     expect(within(stage).queryByRole('dialog', { name: /card #4/i })).not.toBeInTheDocument()
 
-    // Pick card #1 under Fast 2s suspense duration -> still building up at 1000ms, flips & opens spotlight by 2100ms
+    // Choose Other Card button also returns card to table
+    fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?4/i }))
+    const focusModalReopened = within(stage).getByRole('dialog', { name: /card #4/i })
+    fireEvent.click(within(focusModalReopened).getByRole('button', { name: /choose other card/i }))
+    expect(within(stage).queryByRole('dialog', { name: /card #4/i })).not.toBeInTheDocument()
+
+    // Pick card #1 under Fast 2s suspense duration -> blocks Esc during revealing, flips & opens spotlight by 2100ms
     fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
     fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?1/i }))
     const focusModal1 = within(stage).getByRole('dialog', { name: /card #1/i })
@@ -450,6 +459,8 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     act(() => {
       vi.advanceTimersByTime(1000)
     })
+    fireEvent(focusModal1, new Event('cancel', { cancelable: true }))
+    expect(within(stage).getByRole('dialog', { name: /card #1/i })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
     expect(createOscillator).toHaveBeenCalled()
 

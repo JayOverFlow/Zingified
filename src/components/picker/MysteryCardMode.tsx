@@ -5,7 +5,7 @@ import { clampSuspenseDuration } from '../../model/picker'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerModeStageProps } from './types'
+import { firstName, usePickerStageRefs, type PickerModeStageProps } from './types'
 
 const CARD_SLOTS = [0, 1, 2, 3, 4, 5] as const
 const FLIP_LAND_MS = 520
@@ -213,17 +213,17 @@ export function MysteryCardMode({
   const [pulseScale, setPulseScale] = useState(1)
 
   const uid = useId()
+  const focusDialogRef = useRef<HTMLDialogElement>(null)
   const focusedSlotRef = useRef<number | null>(null)
   focusedSlotRef.current = focusedSlot
   const shuffleTimerRef = useRef<number | null>(null)
   const returnTimerRef = useRef<number | null>(null)
-  const completedRef = useRef(false)
-  const mutedRef = useRef(muted)
-  mutedRef.current = muted
-  const suspenseDurationRef = useRef(suspenseDurationSec)
-  suspenseDurationRef.current = suspenseDurationSec
-  const onRevealCompleteRef = useRef(onRevealComplete)
-  onRevealCompleteRef.current = onRevealComplete
+  const {
+    mutedRef,
+    suspenseDurationSecRef: suspenseDurationRef,
+    resetRevealGuard,
+    finishReveal,
+  } = usePickerStageRefs(muted, suspenseDurationSec, onRevealComplete)
 
   const clearShuffleTimer = useCallback(() => {
     if (shuffleTimerRef.current !== null) {
@@ -267,7 +267,7 @@ export function MysteryCardMode({
     clearReturnTimer()
     setShuffling(false)
     setReturningSlot(null)
-    completedRef.current = false
+    resetRevealGuard()
 
     const targetSlot = focusedSlotRef.current ?? 0
     setFocusedSlot(targetSlot)
@@ -277,13 +277,7 @@ export function MysteryCardMode({
       setRockDeg(0)
       setPulseScale(1)
       setFlippedSlot(targetSlot)
-      const t = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, 20)
+      const t = window.setTimeout(finishReveal, 20)
       return () => window.clearTimeout(t)
     }
 
@@ -322,13 +316,7 @@ export function MysteryCardMode({
       playPickerSound('flip', mutedRef.current)
       setFlippedSlot(targetSlot)
 
-      revealTimer = window.setTimeout(() => {
-        if (!completedRef.current) {
-          completedRef.current = true
-          playPickerSound('reveal', mutedRef.current)
-          onRevealCompleteRef.current()
-        }
-      }, FLIP_LAND_MS)
+      revealTimer = window.setTimeout(finishReveal, FLIP_LAND_MS)
     }
 
     rafId = window.requestAnimationFrame(step)
@@ -337,7 +325,15 @@ export function MysteryCardMode({
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       if (revealTimer !== null) window.clearTimeout(revealTimer)
     }
-  }, [phase, winner, reducedMotion, clearShuffleTimer, clearReturnTimer])
+  }, [
+    phase,
+    winner,
+    reducedMotion,
+    clearShuffleTimer,
+    clearReturnTimer,
+    resetRevealGuard,
+    finishReveal,
+  ])
 
   const isRunning = phase === 'running'
   const isBusy = isRunning || shuffling || eligible.length === 0
@@ -407,21 +403,20 @@ export function MysteryCardMode({
     }, 105)
   }
 
-  useEffect(() => {
-    if (focusedSlot === null) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isRunning && flippedSlot === null) {
-        e.preventDefault()
-        handleChooseOtherCard()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [focusedSlot, isRunning, flippedSlot, handleChooseOtherCard])
-
   const focusedCardId = focusedSlot !== null ? cardOrder[focusedSlot] : null
+  const isFocusOpen = focusedSlot !== null && focusedCardId !== null
   const isFocusedFlipped =
     focusedSlot !== null && flippedSlot === focusedSlot && winner !== null
+
+  useEffect(() => {
+    const dialog = focusDialogRef.current
+    if (!dialog) return
+    if (isFocusOpen && !dialog.open) {
+      dialog.showModal()
+    } else if (!isFocusOpen && dialog.open) {
+      dialog.close()
+    }
+  }, [isFocusOpen])
 
   return (
     <div className="flex flex-col items-center py-2">
@@ -492,19 +487,35 @@ export function MysteryCardMode({
         })}
       </div>
 
-      {/* Step 2 & 3 Focus Modal Overlay */}
-      {focusedSlot !== null && focusedCardId !== null && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Focused mystery card #${focusedSlot + 1}`}
-          className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-black/45 p-4"
-        >
+      {/* Step 2 & 3 Native Modal <dialog> */}
+      <dialog
+        ref={focusDialogRef}
+        aria-label={
+          focusedSlot !== null
+            ? `Focused mystery card #${focusedSlot + 1}`
+            : undefined
+        }
+        {...({ closedby: 'closerequest' } as Record<string, string>)}
+        onCancel={(e) => {
+          e.preventDefault()
+          if (!isRunning && !isFocusedFlipped) {
+            handleChooseOtherCard()
+          }
+        }}
+        onClose={() => {
+          if (focusDialogRef.current) focusDialogRef.current.returnValue = ''
+          if (focusedSlotRef.current !== null && !isRunning && flippedSlot === null) {
+            handleChooseOtherCard()
+          }
+        }}
+        className="bg-transparent p-0 backdrop:bg-black/45"
+      >
+        {isFocusOpen && (
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, scale: 0.78, y: 28 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="flex flex-col items-center gap-5"
+            className="flex flex-col items-center gap-5 p-4"
           >
             <div
               className="perspective-1000 h-[320px] w-[240px] sm:h-[364px] sm:w-[272px]"
@@ -541,7 +552,7 @@ export function MysteryCardMode({
                 autoFocus
                 onClick={handleRevealCard}
                 disabled={isRunning || isFocusedFlipped}
-                className="tactile-press inline-flex min-h-12 items-center gap-2 rounded-lg border-[3px] border-[#111111] bg-[#2563EB] px-6 text-base font-extrabold text-white shadow-[4px_4px_0_#111111] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-60"
+                className="tactile-press inline-flex min-h-12 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#2563EB] px-6 text-base font-extrabold text-white shadow-[4px_4px_0_#111111] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-60"
               >
                 <Sparkles className="h-5 w-5" aria-hidden="true" />
                 {isRunning ? 'Revealing…' : 'Reveal Card'}
@@ -551,14 +562,14 @@ export function MysteryCardMode({
                 type="button"
                 onClick={handleChooseOtherCard}
                 disabled={isRunning || isFocusedFlipped}
-                className="tactile-press inline-flex min-h-12 items-center rounded-lg border-[3px] border-[#111111] bg-white px-5 text-base font-extrabold text-[#111111] shadow-[4px_4px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
+                className="tactile-press inline-flex min-h-12 items-center rounded-md border-2 border-[#111111] bg-white px-5 text-base font-extrabold text-[#111111] shadow-[4px_4px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
               >
                 Choose Other Card
               </button>
             </div>
           </motion.div>
-        </div>
-      )}
+        )}
+      </dialog>
     </div>
   )
 }
