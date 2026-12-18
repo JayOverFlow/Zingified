@@ -2,7 +2,7 @@ import type { Student } from '../../model/types'
 
 export type PickerPhase = 'idle' | 'running' | 'revealed'
 
-export interface PickerSkinStageProps {
+export interface PickerModeStageProps {
   eligible: Student[]
   remaining: Student[]
   winner: Student | null

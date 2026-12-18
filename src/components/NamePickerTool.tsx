@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Star, UserX } from 'lucide-react'
 import { prefersReducedMotion, shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
-  PICKER_SKINS,
+  PICKER_MODES,
+  getModeDef,
   getPickerPoolSnapshot,
   getPickerToolSlot,
-  getSkinDef,
   type PickHistoryItem,
   type PickOutcome,
 } from '../model/picker'
@@ -13,14 +13,14 @@ import { playPickerSound } from '../model/pickerSound'
 import { createId } from '../model/storage'
 import type {
   Classroom,
-  PickerSkinId,
+  PickerModeId,
   PickerToolSlot,
   PointAward,
   Student,
 } from '../model/types'
 import { FairnessPoolRail } from './picker/FairnessPoolRail'
-import { SkinStage } from './picker/SkinStage'
-import { SkinThumb } from './picker/SkinThumb'
+import { ModeStage } from './picker/ModeStage'
+import { ModeThumb } from './picker/ModeThumb'
 import type { PickerPhase } from './picker/types'
 import { WinnerSpotlightDialog } from './picker/WinnerSpotlightDialog'
 
@@ -42,7 +42,7 @@ export function NamePickerTool({
   onUpdateSlot,
 }: NamePickerToolProps) {
   const [view, setView] = useState<'grid' | 'stage'>('grid')
-  const [activeSkin, setActiveSkin] = useState<PickerSkinId>('slot')
+  const [activeMode, setActiveMode] = useState<PickerModeId>('slot')
   const [phase, setPhase] = useState<PickerPhase>('idle')
   const [currentWinner, setCurrentWinner] = useState<Student | null>(null)
   const [outcomeRecorded, setOutcomeRecorded] = useState<PickOutcome | null>(
@@ -71,10 +71,10 @@ export function NamePickerTool({
 
   const slot = getPickerToolSlot(activeClass)
   const pool = getPickerPoolSnapshot(activeClass)
-  const skinDef = getSkinDef(activeSkin)
+  const modeDef = getModeDef(activeMode)
 
-  const openStage = (skinId: PickerSkinId) => {
-    setActiveSkin(skinId)
+  const openStage = (modeId: PickerModeId) => {
+    setActiveMode(modeId)
     setPhase('idle')
     setCurrentWinner(null)
     setOutcomeRecorded(null)
@@ -114,7 +114,7 @@ export function NamePickerTool({
         id: createId('pick'),
         studentId: currentWinner.id,
         studentName: currentWinner.name,
-        skin: activeSkin,
+        mode: activeMode,
         outcome: 'pending',
         pointsAwarded: 0,
         roundNumber: slot.roundNumber,
@@ -127,7 +127,7 @@ export function NamePickerTool({
     slot.fairNoRepeat,
     slot.pickedIds,
     slot.roundNumber,
-    activeSkin,
+    activeMode,
     onUpdateSlot,
   ])
 
@@ -258,21 +258,21 @@ export function NamePickerTool({
       <div className="mx-auto max-w-[1220px]">
         <div className="mb-5">
           <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Choose a Name Picker Skin
+            Choose a Name Picker Mode
           </h2>
           <p className="mt-1 text-sm font-medium text-neutral-700">
-            All 6 skins share the same fair no-repeat pool for{' '}
+            All 6 Modes share the same fair no-repeat pool for{' '}
             <span className="font-bold text-[#111111]">{activeClass.name}</span>.
-            Star a default skin for this Class.
+            Star a default Mode for this Class.
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {PICKER_SKINS.map((skin) => {
-            const isDefault = slot.defaultSkin === skin.id
+          {PICKER_MODES.map((mode) => {
+            const isDefault = slot.defaultMode === mode.id
             return (
               <article
-                key={skin.id}
+                key={mode.id}
                 className={`flex flex-col justify-between rounded-2xl border-[3px] border-[#111111] bg-white p-5 shadow-[4px_4px_0_#111111] ${
                   isDefault ? 'ring-4 ring-[#2563EB]' : ''
                 }`}
@@ -282,16 +282,16 @@ export function NamePickerTool({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className="rounded-md border-2 border-[#111111] px-2.5 py-0.5 font-mono-num text-xs font-extrabold text-white uppercase"
-                        style={{ backgroundColor: skin.accentHex }}
+                        style={{ backgroundColor: mode.accentHex }}
                       >
-                        {skin.vibeTag}
+                        {mode.vibeTag}
                       </span>
                     </div>
                     <button
                       type="button"
                       aria-pressed={isDefault}
-                      aria-label={`Set ${skin.name} as default`}
-                      onClick={() => onUpdateSlot({ defaultSkin: skin.id })}
+                      aria-label={`Set ${mode.name} as default`}
+                      onClick={() => onUpdateSlot({ defaultMode: mode.id })}
                       className={`tactile-press inline-flex min-h-11 items-center gap-1 rounded-md border-2 border-[#111111] px-2.5 text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
                         isDefault
                           ? 'bg-[#111111] text-[#60A5FA]'
@@ -307,26 +307,23 @@ export function NamePickerTool({
                   </div>
 
                   <div className="my-4 rounded-xl border-2 border-[#111111] bg-[#F7F5EE] p-3">
-                    <SkinThumb skin={skin.id} />
+                    <ModeThumb mode={mode.id} />
                   </div>
 
                   <h3 className="text-2xl font-extrabold tracking-tight text-[#111111]">
-                    {skin.name}
+                    {mode.name}
                   </h3>
                   <p className="mt-1 text-sm font-medium text-neutral-600">
-                    {skin.tagline}
-                  </p>
-                  <p className="mt-2 font-mono-num text-xs font-bold text-neutral-500">
-                    Pacing: {skin.paceLabel}
+                    {mode.tagline}
                   </p>
                 </div>
 
                 <div className="mt-5">
                   <button
                     type="button"
-                    onClick={() => openStage(skin.id)}
+                    onClick={() => openStage(mode.id)}
                     className="tactile-press inline-flex min-h-11 w-full items-center justify-center rounded-md border-2 border-[#111111] px-4 text-sm font-extrabold text-white shadow-[3px_3px_0_#111111] hover:opacity-95 active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-                    style={{ backgroundColor: skin.accentHex }}
+                    style={{ backgroundColor: mode.accentHex }}
                   >
                     Open Stage
                   </button>
@@ -341,70 +338,61 @@ export function NamePickerTool({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          disabled={phase === 'running'}
-          onClick={() => {
-            setPhase('idle')
-            setCurrentWinner(null)
-            setView('grid')
-          }}
-          className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          All 6 Skins
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={phase === 'running'}
+            onClick={() => {
+              setPhase('idle')
+              setCurrentWinner(null)
+              setView('grid')
+            }}
+            className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            All 6 Modes
+          </button>
+
+          <h2 className="text-xl font-extrabold tracking-tight text-[#111111] sm:text-2xl">
+            {modeDef.name}
+          </h2>
+
+          <span
+            className="rounded border-2 border-[#111111] px-2.5 py-1 font-mono-num text-xs font-extrabold text-white uppercase"
+            style={{ backgroundColor: modeDef.accentHex }}
+          >
+            {modeDef.vibeTag}
+          </span>
+        </div>
 
         <button
           type="button"
-          onClick={() => onUpdateSlot({ defaultSkin: activeSkin })}
-          disabled={slot.defaultSkin === activeSkin}
+          onClick={() => onUpdateSlot({ defaultMode: activeMode })}
+          disabled={slot.defaultMode === activeMode}
           className={`tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] px-3 text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
-            slot.defaultSkin === activeSkin
+            slot.defaultMode === activeMode
               ? 'bg-[#EFF6FF] text-[#2563EB]'
               : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
           }`}
         >
           <Star
             className={`h-3.5 w-3.5 ${
-              slot.defaultSkin === activeSkin ? 'fill-current' : ''
+              slot.defaultMode === activeMode ? 'fill-current' : ''
             }`}
             aria-hidden="true"
           />
-          {slot.defaultSkin === activeSkin
-            ? 'Default Skin for Class'
-            : `Set ${skinDef.shortName} Default`}
+          {slot.defaultMode === activeMode
+            ? 'Default Mode for Class'
+            : 'Set Default'}
         </button>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_390px]">
         <section
-          aria-label={`${skinDef.name} stage`}
-          className="rounded-2xl border-[3px] border-[#111111] bg-white p-4 shadow-[4px_4px_0_#111111] sm:p-6"
+          aria-label={`${modeDef.name} stage`}
+          className="min-w-0"
         >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#111111]/15 pb-3">
-            <div>
-              <h2 className="text-xl font-extrabold tracking-tight text-[#111111] sm:text-2xl">
-                {skinDef.name}
-              </h2>
-              <p className="text-sm font-medium text-neutral-600">
-                {skinDef.tagline}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded border-2 border-[#111111] bg-[#F7F5EE] px-2.5 py-1 font-mono-num text-xs font-extrabold">
-                {skinDef.paceLabel}
-              </span>
-              <span
-                className="rounded border-2 border-[#111111] px-2.5 py-1 font-mono-num text-xs font-extrabold text-white"
-                style={{ backgroundColor: skinDef.accentHex }}
-              >
-                {skinDef.vibeTag}
-              </span>
-            </div>
-          </div>
-
           {pool.eligible.length === 0 ? (
             <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border-[3px] border-dashed border-[#111111] bg-[#F7F5EE] p-8 text-center">
               <UserX className="h-10 w-10 text-[#DC2626]" aria-hidden="true" />
@@ -414,8 +402,8 @@ export function NamePickerTool({
               </p>
             </div>
           ) : (
-            <SkinStage
-              skin={activeSkin}
+            <ModeStage
+              mode={activeMode}
               eligible={pool.eligible}
               remaining={pool.remaining}
               winner={currentWinner}

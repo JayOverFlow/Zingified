@@ -89,7 +89,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     vi.unstubAllGlobals()
   })
 
-  it('opens on the 6-skin grid with per-Class Set Default star, launches all 6 skins via Open Stage, and navigates stage <-> grid', async () => {
+  it('opens on the 6-Mode grid with plain copy, no Pacing labels, per-Class Set Default star, unboxed stage top bar, and navigates stage <-> grid', async () => {
     const user = userEvent.setup()
     const firstRender = render(<App />)
 
@@ -101,20 +101,48 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await openNamePicker(user)
 
     expect(
-      screen.getByRole('heading', { name: /choose a name picker skin/i }),
+      screen.getByRole('heading', { name: /choose a name picker mode/i }),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/pacing:/i)).not.toBeInTheDocument()
 
-    const skinNames = [
-      'Slot Machine',
-      'Spin Wheel',
-      'Mystery Card Flip',
-      'Gacha Capsule',
-      'Horse Race',
-      'Claw Machine',
+    const modes = [
+      {
+        name: 'Slot Machine',
+        badge: 'Classic Suspense',
+        description: 'Pull the lever and spin the reels to land on a Student.',
+      },
+      {
+        name: 'Spin Wheel',
+        badge: 'Everyone Visible',
+        description: 'Spin the big wheel and see who the pointer lands on.',
+      },
+      {
+        name: 'Mystery Card Flip',
+        badge: 'Class Choice',
+        description: 'Let the class pick a mystery card to reveal the chosen Student.',
+      },
+      {
+        name: 'Gacha Capsule',
+        badge: 'Toy Surprise',
+        description: 'Turn the crank to drop a surprise capsule and pop it open.',
+      },
+      {
+        name: 'Student Race',
+        badge: 'Crowd Energy',
+        description: 'Line up the class and watch everyone sprint to the finish line.',
+      },
+      {
+        name: 'Claw Machine',
+        badge: 'Tactile Drama',
+        description: 'Drop the arcade claw into the pile to hoist up a Student.',
+      },
     ]
-    for (const name of skinNames) {
-      const card = screen.getByRole('heading', { name }).closest('article')!
+    for (const mode of modes) {
+      const card = screen.getByRole('heading', { name: mode.name }).closest('article')!
       expect(within(card).queryByText(/coming soon/i)).not.toBeInTheDocument()
+      expect(within(card).queryByText(/pacing:/i)).not.toBeInTheDocument()
+      expect(within(card).getByText(mode.badge)).toBeInTheDocument()
+      expect(within(card).getByText(mode.description)).toBeInTheDocument()
       expect(within(card).getByRole('button', { name: /open stage/i })).toBeEnabled()
     }
 
@@ -124,7 +152,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     })
     expect(slotDefaultBtn).toHaveAttribute('aria-pressed', 'true')
 
-    // Set Default persists per Class in toolSlots.picker
+    // Set Default persists per Class in toolSlots.picker.defaultMode
     const wheelDefaultBtn = screen.getByRole('button', {
       name: /set spin wheel as default/i,
     })
@@ -133,9 +161,10 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(slotDefaultBtn).toHaveAttribute('aria-pressed', 'false')
 
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
-    expect(saved.classes[0].toolSlots.picker.defaultSkin).toBe('wheel')
+    expect(saved.classes[0].toolSlots.picker.defaultMode).toBe('wheel')
+    expect(saved.classes[0].toolSlots.picker.defaultSkin).toBeUndefined()
 
-    // Remount persists defaultSkin for Period 2 — Math
+    // Remount persists defaultMode for Period 2 — Math
     firstRender.unmount()
     render(<App />)
     await openNamePicker(user)
@@ -143,16 +172,28 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
       screen.getByRole('button', { name: /set spin wheel as default/i }),
     ).toHaveAttribute('aria-pressed', 'true')
 
-    // Every skin opens its stage via Open Stage and returns via <- All 6 Skins
-    for (const name of skinNames) {
-      const card = screen.getByRole('heading', { name }).closest('article')!
+    // Every Mode opens an unboxed stage with single-row top bar and returns via <- All 6 Modes
+    for (const mode of modes) {
+      const card = screen.getByRole('heading', { name: mode.name }).closest('article')!
       await user.click(within(card).getByRole('button', { name: /open stage/i }))
+
+      const stage = screen.getByRole('region', { name: new RegExp(`${mode.name} stage`, 'i') })
+      expect(stage).not.toHaveClass('border-[3px]', 'bg-white', 'shadow-[4px_4px_0_#111111]')
+      expect(within(stage).queryByRole('heading', { name: mode.name })).not.toBeInTheDocument()
+      expect(screen.queryByText(/pacing:/i)).not.toBeInTheDocument()
+
+      const backBtn = screen.getByRole('button', { name: /all 6 modes/i })
+      const topBar = backBtn.parentElement!.parentElement!
+      const leftGroup = backBtn.parentElement!
+      expect(within(leftGroup).getByRole('heading', { name: mode.name })).toBeInTheDocument()
+      expect(within(leftGroup).getByText(mode.badge)).toBeInTheDocument()
+
+      const defaultActionName = mode.name === 'Spin Wheel' ? /default mode for class/i : /^set default$/i
+      expect(within(topBar).getByRole('button', { name: defaultActionName })).toBeInTheDocument()
+
+      await user.click(backBtn)
       expect(
-        screen.getByRole('region', { name: new RegExp(`${name} stage`, 'i') }),
-      ).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: /all 6 skins/i }))
-      expect(
-        screen.getByRole('heading', { name: /choose a name picker skin/i }),
+        screen.getByRole('heading', { name: /choose a name picker mode/i }),
       ).toBeInTheDocument()
     }
   }, 15_000)

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Shuffle, Sparkles } from 'lucide-react'
 import { playPickerSound } from '../../model/pickerSound'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerSkinStageProps } from './types'
+import { firstName, type PickerModeStageProps } from './types'
 
 const CARD_ACCENTS = [
   '#2563EB', // Cobalt
@@ -13,7 +13,7 @@ const CARD_ACCENTS = [
   '#E11D48', // Rose
 ]
 
-export function MysteryCardSkin({
+export function MysteryCardMode({
   eligible,
   winner,
   phase,
@@ -21,7 +21,7 @@ export function MysteryCardSkin({
   reducedMotion,
   onTrigger,
   onRevealComplete,
-}: PickerSkinStageProps) {
+}: PickerModeStageProps) {
   const [selectedCard, setSelectedCard] = useState<number | null>(null)
   const [shuffling, setShuffling] = useState(false)
   const [cardOrder, setCardOrder] = useState<number[]>([0, 1, 2, 3, 4, 5])

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { getStudentStatus } from '../../model/classroom'
 import {
-  getSkinDef,
+  getModeDef,
   type PickHistoryItem,
   type PickerPoolSnapshot,
 } from '../../model/picker'
@@ -254,7 +254,7 @@ export function FairnessPoolRail({
                 <span className="font-bold">
                   {item.studentName}{' '}
                   <span className="font-normal text-neutral-500">
-                    via {getSkinDef(item.skin).shortName}
+                    via {getModeDef(item.mode).shortName}
                   </span>
                 </span>
                 <span className="font-mono-num font-extrabold">

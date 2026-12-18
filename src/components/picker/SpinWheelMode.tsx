@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
-import { firstName, type PickerSkinStageProps } from './types'
+import { firstName, type PickerModeStageProps } from './types'
 
 const SLICE_PALETTE = [
   { fill: '#2563EB', ink: '#FFFFFF' }, // Electric Cobalt
@@ -52,7 +52,7 @@ function buildWheelSlices(
   return capped
 }
 
-export function SpinWheelSkin({
+export function SpinWheelMode({
   eligible,
   remaining,
   winner,
@@ -61,7 +61,7 @@ export function SpinWheelSkin({
   reducedMotion,
   onTrigger,
   onRevealComplete,
-}: PickerSkinStageProps) {
+}: PickerModeStageProps) {
   const liveSlices = useMemo(
     () => buildWheelSlices(remaining, eligible, winner, phase !== 'idle'),
     [remaining, eligible, winner, phase],
