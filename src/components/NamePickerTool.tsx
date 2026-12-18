@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Star, UserX } from 'lucide-react'
+import { ArrowLeft, Maximize2, Minimize2, Star, UserX } from 'lucide-react'
 import { prefersReducedMotion, shouldIgnoreSpaceShortcut } from '../model/dom'
 import {
   PICKER_MODES,
@@ -25,9 +25,41 @@ import { ModeThumb } from './picker/ModeThumb'
 import type { PickerPhase } from './picker/types'
 import { WinnerSpotlightDialog } from './picker/WinnerSpotlightDialog'
 
+interface NamePickerHeaderActionsProps {
+  projectorFocus: boolean
+  onToggleProjectorFocus: () => void
+}
+
+export function NamePickerHeaderActions({
+  projectorFocus,
+  onToggleProjectorFocus,
+}: NamePickerHeaderActionsProps) {
+  return (
+    <button
+      type="button"
+      onClick={onToggleProjectorFocus}
+      aria-pressed={projectorFocus}
+      className={`tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] px-3 text-sm font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
+        projectorFocus
+          ? 'bg-[#111111] text-[#60A5FA]'
+          : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
+      }`}
+    >
+      {projectorFocus ? (
+        <Minimize2 className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <Maximize2 className="h-4 w-4" aria-hidden="true" />
+      )}
+      <span>{projectorFocus ? 'Exit Focus' : 'Projector Focus'}</span>
+    </button>
+  )
+}
+
 interface NamePickerToolProps {
   activeClass: Classroom
   muted: boolean
+  projectorFocus: boolean
+  onStageOpenChange: (open: boolean) => void
   latestAward: PointAward | null
   onAwardPoints: (studentId: string, amount: number) => void
   onUndoLastPoint: () => void
@@ -37,6 +69,8 @@ interface NamePickerToolProps {
 export function NamePickerTool({
   activeClass,
   muted,
+  projectorFocus,
+  onStageOpenChange,
   latestAward,
   onAwardPoints,
   onUndoLastPoint,
@@ -80,6 +114,7 @@ export function NamePickerTool({
     setCurrentWinner(null)
     setOutcomeRecorded(null)
     setView('stage')
+    onStageOpenChange(true)
   }
 
   const startPick = useCallback(() => {
@@ -353,6 +388,7 @@ export function NamePickerTool({
               setPhase('idle')
               setCurrentWinner(null)
               setView('grid')
+              onStageOpenChange(false)
             }}
             className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
           >
@@ -372,32 +408,40 @@ export function NamePickerTool({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onUpdateSlot({ defaultMode: activeMode })}
-          disabled={slot.defaultMode === activeMode}
-          className={`tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] px-3 text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
-            slot.defaultMode === activeMode
-              ? 'bg-[#EFF6FF] text-[#2563EB]'
-              : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
-          }`}
-        >
-          <Star
-            className={`h-3.5 w-3.5 ${
-              slot.defaultMode === activeMode ? 'fill-current' : ''
+        {!projectorFocus && (
+          <button
+            type="button"
+            onClick={() => onUpdateSlot({ defaultMode: activeMode })}
+            disabled={slot.defaultMode === activeMode}
+            className={`tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] px-3 text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
+              slot.defaultMode === activeMode
+                ? 'bg-[#EFF6FF] text-[#2563EB]'
+                : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
             }`}
-            aria-hidden="true"
-          />
-          {slot.defaultMode === activeMode
-            ? 'Default Mode for Class'
-            : 'Set Default'}
-        </button>
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${
+                slot.defaultMode === activeMode ? 'fill-current' : ''
+              }`}
+              aria-hidden="true"
+            />
+            {slot.defaultMode === activeMode
+              ? 'Default Mode for Class'
+              : 'Set Default'}
+          </button>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_390px]">
+      <div
+        className={`grid grid-cols-1 items-start gap-5 ${
+          projectorFocus ? '' : 'xl:grid-cols-[1fr_390px]'
+        }`}
+      >
         <section
           aria-label={`${modeDef.name} stage`}
-          className="min-w-0"
+          className={
+            projectorFocus ? 'mx-auto w-full max-w-5xl min-w-0' : 'min-w-0'
+          }
         >
           {pool.eligible.length === 0 ? (
             <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border-[3px] border-dashed border-[#111111] bg-[#F7F5EE] p-8 text-center">
@@ -423,19 +467,21 @@ export function NamePickerTool({
           )}
         </section>
 
-        <FairnessPoolRail
-          activeClass={activeClass}
-          slot={slot}
-          pool={pool}
-          history={history}
-          onResetRound={resetRound}
-          onToggleFairNoRepeat={toggleFairNoRepeat}
-          onToggleSkipAbsent={toggleSkipAbsent}
-          onToggleSkipCountsAsPicked={toggleSkipCountsAsPicked}
-          onChangeSuspenseDuration={setSuspenseDuration}
-          onToggleStudentExcluded={toggleStudentExcluded}
-          onReturnStudentToPool={returnStudentToPool}
-        />
+        {!projectorFocus && (
+          <FairnessPoolRail
+            activeClass={activeClass}
+            slot={slot}
+            pool={pool}
+            history={history}
+            onResetRound={resetRound}
+            onToggleFairNoRepeat={toggleFairNoRepeat}
+            onToggleSkipAbsent={toggleSkipAbsent}
+            onToggleSkipCountsAsPicked={toggleSkipCountsAsPicked}
+            onChangeSuspenseDuration={setSuspenseDuration}
+            onToggleStudentExcluded={toggleStudentExcluded}
+            onReturnStudentToPool={returnStudentToPool}
+          />
+        )}
       </div>
 
       <WinnerSpotlightDialog

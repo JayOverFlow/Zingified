@@ -77,7 +77,10 @@ import { ClassManagerDialog } from './components/ClassManagerDialog'
 import { CreateClassDialog } from './components/CreateClassDialog'
 import { HooksTool } from './components/HooksTool'
 import { MiniTimerPill } from './components/MiniTimerPill'
-import { NamePickerTool } from './components/NamePickerTool'
+import {
+  NamePickerHeaderActions,
+  NamePickerTool,
+} from './components/NamePickerTool'
 import {
   LeaderboardHeaderActions,
   LeaderboardTool,
@@ -94,6 +97,8 @@ export default function App() {
   const [activeTool, setActiveTool] = useState<ToolId>('roster')
   const [manageRosterMode, setManageRosterMode] = useState(false)
   const [projectorFocus, setProjectorFocus] = useState(false)
+  const [pickerStageOpen, setPickerStageOpen] = useState(false)
+  const [pickerProjectorFocus, setPickerProjectorFocus] = useState(false)
   const [stageOpen, setStageOpen] = useState(false)
   const [rulesOpen, setRulesOpen] = useState(false)
   const [savedOpen, setSavedOpen] = useState(false)
@@ -179,6 +184,10 @@ export default function App() {
     if (activeTool !== 'groups') {
       setRulesOpen(false)
       setSavedOpen(false)
+    }
+    if (activeTool !== 'picker') {
+      setPickerStageOpen(false)
+      setPickerProjectorFocus(false)
     }
   }, [activeTool])
 
@@ -589,6 +598,14 @@ export default function App() {
                   onChangeManageMode={setManageRosterMode}
                 />
               )}
+              {activeTool === 'picker' && pickerStageOpen && (
+                <NamePickerHeaderActions
+                  projectorFocus={pickerProjectorFocus}
+                  onToggleProjectorFocus={() =>
+                    setPickerProjectorFocus((v) => !v)
+                  }
+                />
+              )}
               {latestAward && (
                 <button
                   type="button"
@@ -679,6 +696,11 @@ export default function App() {
           <NamePickerTool
             activeClass={activeClass}
             muted={doc.settings.muted}
+            projectorFocus={pickerProjectorFocus}
+            onStageOpenChange={(open) => {
+              setPickerStageOpen(open)
+              if (!open) setPickerProjectorFocus(false)
+            }}
             latestAward={latestAward}
             onAwardPoints={awardPoints}
             onUndoLastPoint={undoLastPoint}
