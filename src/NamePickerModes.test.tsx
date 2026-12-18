@@ -428,8 +428,87 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     ).toBeInTheDocument()
   }, 15_000)
 
-  it('Gacha Capsule runs crank -> tumble -> drop -> pop-open reveal with sound/Mute and Space trigger', async () => {
+  it('Gacha Capsule tumbles dome capsules (no Student avatars), drops capsule down chute, shakes and cracks open with burst before Winner Spotlight, with Space trigger and Mute', async () => {
     const { createOscillator } = installAudioMock()
+    installReducedMotionMock(false)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 3 — Science', [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+    ])
+    const stage = await openModeStage(user, 'Gacha Capsule')
+
+    // Glass dome holds decorative capsules only — zero Student avatars or names
+    const dome = stage.querySelector('[data-gacha-dome="true"]') as HTMLElement
+    expect(dome).not.toBeNull()
+    const domeCapsules = Array.from(
+      dome.querySelectorAll('[data-gacha-dome-capsule="true"]'),
+    ) as HTMLElement[]
+    expect(domeCapsules.length).toBeGreaterThanOrEqual(6)
+    expect(dome.querySelectorAll('svg')).toHaveLength(0)
+    expect(within(dome).queryByText(/maya|leo|amara/i)).not.toBeInTheDocument()
+    const initialDomeTransforms = domeCapsules.map((el) => el.style.transform)
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+
+    fireEvent.click(within(stage).getByRole('button', { name: /^turn crank$/i }))
+    expect(within(stage).getByRole('button', { name: /turn gacha crank/i })).toBeDisabled()
+    expect(within(stage).getByText(/tumbling capsules/i)).toBeInTheDocument()
+    expect(createOscillator).toHaveBeenCalled()
+
+    // Dome capsules visibly tumble while crank rotates
+    act(() => {
+      vi.advanceTimersByTime(160)
+    })
+    const tumblingDomeTransforms = domeCapsules.map((el) => el.style.transform)
+    expect(tumblingDomeTransforms).not.toEqual(initialDomeTransforms)
+
+    // Chute drop phase (~44%..68% of 4000ms default)
+    act(() => {
+      vi.advanceTimersByTime(1700)
+    })
+    expect(within(stage).getByText(/dropping down chute/i)).toBeInTheDocument()
+    expect(stage.querySelector('[data-gacha-chute-capsule="true"]')).not.toBeNull()
+
+    // Shake phase (~68%..86% of 4000ms default)
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(within(stage).getByText(/cracking open/i)).toBeInTheDocument()
+
+    // Crack-open with burst reveals winning Student BEFORE Winner Spotlight opens (~86%..100%)
+    act(() => {
+      vi.advanceTimersByTime(650)
+    })
+    expect(stage.querySelector('[data-gacha-burst="true"]')).not.toBeNull()
+    expect(within(stage).getByText(/capsule opened/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    // Winner Spotlight opens after the crack-open beat completes at 4000ms
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
+    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    expect(within(stage).getByText(winnerName)).toBeInTheDocument()
+    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Mute and trigger via Space -> silent and completes full 4s cycle
+    const callsBeforeMute = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { key: 'm' })
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    act(() => {
+      vi.advanceTimersByTime(4100)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('Gacha Capsule scales crank-to-crack-open timeline proportionally to Suspense Duration (2s–10s)', async () => {
+    installAudioMock()
     installReducedMotionMock(false)
     const user = userEvent.setup()
     render(<App />)
@@ -443,31 +522,29 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
 
-    fireEvent.click(within(stage).getByRole('button', { name: /^turn crank$/i }))
-    expect(within(stage).getByText(/mixing capsules/i)).toBeInTheDocument()
-    expect(createOscillator).toHaveBeenCalled()
-
+    // Fast 2s: still running at 1000ms, completes by 2050ms
+    fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /turn gacha crank/i }))
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
     act(() => {
       vi.advanceTimersByTime(1100)
     })
-    expect(within(stage).getByText(/popping open/i)).toBeInTheDocument()
+    const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
+    fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
 
+    // Drama 9s: still running at 4500ms, completes by 9050ms
+    fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /turn gacha crank/i }))
     act(() => {
-      vi.advanceTimersByTime(1500)
+      vi.advanceTimersByTime(4500)
     })
-    const spotlight = screen.getByRole('dialog', { name: /selected student/i })
-    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
-    expect(within(stage).getByText(winnerName)).toBeInTheDocument()
-    fireEvent.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
-
-    // Mute and trigger via Space -> silent
-    const callsBeforeMute = createOscillator.mock.calls.length
-    fireEvent.keyDown(window, { key: 'm' })
-    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
     act(() => {
-      vi.advanceTimersByTime(2600)
+      vi.advanceTimersByTime(4600)
     })
-    expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
   }, 15_000)
 
@@ -483,6 +560,7 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     expect(
       await screen.findByRole('dialog', { name: /selected student/i }),
     ).toBeInTheDocument()
+    expect(stage.querySelector('[data-gacha-burst="true"]')).not.toBeNull()
   }, 15_000)
 
   it('Student Race renders up to 6 lanes from eligible pool, runs photo finish with sound/Mute and Space trigger', async () => {
