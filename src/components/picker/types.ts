@@ -9,6 +9,7 @@ export interface PickerModeStageProps {
   phase: PickerPhase
   muted: boolean
   reducedMotion: boolean
+  suspenseDurationSec: number
   onTrigger: () => void
   onRevealComplete: () => void
 }

@@ -40,6 +40,7 @@ export interface PickerToolSlot {
   pickedIds: string[]
   excludedIds: string[]
   roundNumber: number
+  suspenseDurationSec: number
 }
 
 export type AlarmSound = 'bell' | 'arcade' | 'chime'

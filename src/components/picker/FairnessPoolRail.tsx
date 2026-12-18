@@ -2,13 +2,19 @@ import {
   Check,
   Clock,
   History,
+  Minus,
+  Plus,
   RotateCcw,
   ShieldCheck,
+  Timer,
   UserMinus,
   UserPlus,
 } from 'lucide-react'
 import { getStudentStatus } from '../../model/classroom'
 import {
+  MAX_SUSPENSE_DURATION_SEC,
+  MIN_SUSPENSE_DURATION_SEC,
+  SUSPENSE_DURATION_PRESETS,
   getModeDef,
   type PickHistoryItem,
   type PickerPoolSnapshot,
@@ -25,6 +31,7 @@ interface FairnessPoolRailProps {
   onToggleFairNoRepeat: () => void
   onToggleSkipAbsent: () => void
   onToggleSkipCountsAsPicked: () => void
+  onChangeSuspenseDuration: (seconds: number) => void
   onToggleStudentExcluded: (studentId: string) => void
   onReturnStudentToPool: (studentId: string) => void
 }
@@ -71,6 +78,7 @@ export function FairnessPoolRail({
   onToggleFairNoRepeat,
   onToggleSkipAbsent,
   onToggleSkipCountsAsPicked,
+  onChangeSuspenseDuration,
   onToggleStudentExcluded,
   onReturnStudentToPool,
 }: FairnessPoolRailProps) {
@@ -118,6 +126,73 @@ export function FairnessPoolRail({
             checked={slot.skipCountsAsPicked}
             onChange={onToggleSkipCountsAsPicked}
           />
+        </div>
+      </div>
+
+      {/* Suspense Duration */}
+      <div className="rounded-2xl border-[3px] border-[#111111] bg-white p-4 shadow-[4px_4px_0_#111111]">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-extrabold uppercase">
+            <Timer className="h-5 w-5 text-[#2563EB]" aria-hidden="true" />
+            Suspense Duration
+          </h2>
+          <span className="rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-2.5 py-0.5 font-mono-num text-xs font-extrabold text-[#111111]">
+            {slot.suspenseDurationSec}s
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {SUSPENSE_DURATION_PRESETS.map((preset) => {
+            const active = slot.suspenseDurationSec === preset.seconds
+            return (
+              <button
+                key={preset.seconds}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChangeSuspenseDuration(preset.seconds)}
+                className={`tactile-press inline-flex min-h-11 items-center justify-center rounded-md border-2 border-[#111111] px-2.5 font-mono-num text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
+                  active
+                    ? 'bg-[#111111] text-[#60A5FA]'
+                    : 'bg-[#F7F5EE] text-[#111111] hover:bg-[#EFF6FF]'
+                }`}
+              >
+                {preset.label} {preset.seconds}s
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Decrease suspense duration"
+            disabled={slot.suspenseDurationSec <= MIN_SUSPENSE_DURATION_SEC}
+            onClick={() => onChangeSuspenseDuration(slot.suspenseDurationSec - 1)}
+            className="tactile-press inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#F7F5EE] text-[#111111] shadow-[2px_2px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+          >
+            <Minus className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <input
+            type="range"
+            min={MIN_SUSPENSE_DURATION_SEC}
+            max={MAX_SUSPENSE_DURATION_SEC}
+            step={1}
+            value={slot.suspenseDurationSec}
+            aria-label="Suspense Duration (seconds)"
+            onChange={(e) => onChangeSuspenseDuration(Number(e.target.value))}
+            className="h-2 flex-1 cursor-pointer accent-[#2563EB]"
+          />
+
+          <button
+            type="button"
+            aria-label="Increase suspense duration"
+            disabled={slot.suspenseDurationSec >= MAX_SUSPENSE_DURATION_SEC}
+            onClick={() => onChangeSuspenseDuration(slot.suspenseDurationSec + 1)}
+            className="tactile-press inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#F7F5EE] text-[#111111] shadow-[2px_2px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
 
