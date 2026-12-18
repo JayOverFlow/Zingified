@@ -224,7 +224,12 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(stage).getByText('PAYLINE')).toBeInTheDocument()
     expect(within(stage).getByText('NEXT')).toBeInTheDocument()
     expect(within(stage).getByRole('button', { name: /pull lever/i })).toBeInTheDocument()
-    expect(within(stage).getByRole('button', { name: /pull slot machine lever/i })).toBeInTheDocument()
+    const leverBtn = within(stage).getByRole('button', { name: /pull slot machine lever/i })
+    expect(leverBtn).toBeInTheDocument()
+    expect(stage.querySelector('[data-lever-track="vertical"]')).toBeInTheDocument()
+    const leverArm = stage.querySelector('[data-lever-arm="true"]') as HTMLElement
+    expect(leverArm).toBeInTheDocument()
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
@@ -236,16 +241,21 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(createOscillator).not.toHaveBeenCalled()
     fireEvent.click(within(managerDialog).getByRole('button', { name: /done/i }))
 
-    // Space triggers decelerating roll with sound
+    // Space triggers vertical 2.5D lever pull (straight down + rotateX foreshortening, no sideways rotate) & sound
     fireEvent.keyDown(window, { code: 'Space', key: ' ' })
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
     expect(within(stage).getByRole('button', { name: /rolling drum/i })).toBeDisabled()
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'true')
+    expect(leverArm.style.transform).toContain('translateY(')
+    expect(leverArm.style.transform).toContain('rotateX(')
+    expect(leverArm.style.transform).not.toMatch(/\brotate\(/i)
     expect(createOscillator).toHaveBeenCalled()
 
-    // Decelerating roll is still running mid-spin at 1000ms, completes by 4500ms
+    // Lever springs back while decelerating roll continues mid-spin at 1000ms, completes shortly after 4s
     act(() => {
       vi.advanceTimersByTime(1000)
     })
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
 
     act(() => {
@@ -254,16 +264,20 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
     expect(within(stage).getByText('PICKED')).toBeInTheDocument()
 
-    // Dismiss winner spotlight if open, mute sound, pull mechanical lever -> silent
+    // Dismiss winner spotlight if open, mute sound, pull mechanical lever -> vertical pull & silent
     const callsBeforeMute = createOscillator.mock.calls.length
     if (screen.queryByRole('dialog')) {
       fireEvent.click(screen.getByRole('button', { name: /close/i }))
     }
     fireEvent.keyDown(window, { key: 'm' })
-    fireEvent.click(within(stage).getByRole('button', { name: /pull slot machine lever/i }))
+    fireEvent.click(leverBtn)
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'true')
+    expect(leverArm.style.transform).toContain('translateY(')
+    expect(leverArm.style.transform).toContain('rotateX(')
     act(() => {
       vi.advanceTimersByTime(4500)
     })
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
     expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
   })
@@ -282,7 +296,9 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
 
     const stage = screen.getByRole('region', { name: /slot machine stage/i })
+    const leverBtn = within(stage).getByRole('button', { name: /pull slot machine lever/i })
     await user.click(within(stage).getByRole('button', { name: /pull lever/i }))
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
 
     // Instant fallback completes cleanly without multi-second reel timers
     expect(await within(stage).findByText('LOCKED!')).toBeInTheDocument()
@@ -393,6 +409,8 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(rail).getByRole('button', { name: /bench maya lin/i })).toBeInTheDocument()
     expect(within(rail).getByRole('button', { name: /bench leo patel/i })).toBeInTheDocument()
     expect(within(rail).getByLabelText(/late \(eligible\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/0 picked · 1 skipped/i)).toBeInTheDocument()
+    await user.click(within(rail).getByRole('button', { name: /show all \(3\)/i }))
     expect(within(rail).getByText(/skipped \(1 absent · 0 benched\)/i)).toBeInTheDocument()
     expect(within(rail).getByText(/zoe diaz \(absent\)/i)).toBeInTheDocument()
 
@@ -446,6 +464,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const rail = screen.getByRole('complementary', {
       name: /live fairness pool and rules/i,
     })
+    expect(within(rail).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument()
 
     // Pick both eligible Students -> completes Round 1
     await user.click(screen.getByRole('button', { name: /pull lever/i }))
@@ -465,6 +484,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await user.click(within(spC).getByRole('button', { name: /close winner spotlight/i }))
 
     expect(within(rail).getByText(/up next · round 2 \(1\)/i)).toBeInTheDocument()
+    await user.click(within(rail).getByRole('button', { name: /show all \(2\)/i }))
     expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
 
     // Manual New Round resets to Round 3
@@ -568,6 +588,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const rail = screen.getByRole('complementary', {
       name: /live fairness pool and rules/i,
     })
+    expect(within(rail).queryByRole('button', { name: /show all/i })).not.toBeInTheDocument()
 
     // Defaults to Normal 4s
     const normalBtn = within(rail).getByRole('button', { name: 'Normal 4s' })
@@ -688,6 +709,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
   }, 15_000)
 
   it('scales Slot Machine roll completion by Suspense Duration and still reveals instantly under prefers-reduced-motion', async () => {
+    const { createOscillator } = installAudioMock()
     installReducedMotionMock(false)
     const user = userEvent.setup()
     const firstRender = render(<App />)
@@ -698,39 +720,47 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const stage = screen.getByRole('region', { name: /slot machine stage/i })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
-    // Fast 2s: still running at 1000ms, completes by 2100ms
+    // Fast 2s: still running at 1950ms, completes shortly after 2s (by 2100ms) with ticks + clunk + reveal
     fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    const callsBeforeFast = createOscillator.mock.calls.length
     fireEvent.click(within(stage).getByRole('button', { name: /pull lever/i }))
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
 
     act(() => {
-      vi.advanceTimersByTime(1000)
+      vi.advanceTimersByTime(1950)
     })
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+    const callsMidFast = createOscillator.mock.calls.length
+    expect(callsMidFast).toBeGreaterThan(callsBeforeFast)
 
     act(() => {
-      vi.advanceTimersByTime(1100)
+      vi.advanceTimersByTime(150)
     })
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    expect(createOscillator.mock.calls.length).toBeGreaterThan(callsMidFast)
     const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
     fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
 
-    // Drama 9s: still running at 4500ms, completes by 9100ms
+    // Drama 9s: still running at 8950ms, completes shortly after 9s (by 9100ms)
     fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    const callsBeforeDrama = createOscillator.mock.calls.length
     fireEvent.click(within(stage).getByRole('button', { name: /pull lever/i }))
 
     act(() => {
-      vi.advanceTimersByTime(4500)
+      vi.advanceTimersByTime(8950)
     })
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+    const callsMidDrama = createOscillator.mock.calls.length
+    expect(callsMidDrama).toBeGreaterThan(callsBeforeDrama)
 
     act(() => {
-      vi.advanceTimersByTime(4600)
+      vi.advanceTimersByTime(150)
     })
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    expect(createOscillator.mock.calls.length).toBeGreaterThan(callsMidDrama)
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
 
-    // With prefers-reduced-motion: true, Drama 9s still reveals instantaneously
+    // With prefers-reduced-motion: true, Drama 9s still reveals instantaneously without lever pull
     vi.useRealTimers()
     firstRender.unmount()
     installReducedMotionMock(true)
@@ -744,5 +774,175 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await user2.click(screen.getByRole('button', { name: /pull lever/i }))
     expect(await screen.findByText('LOCKED!')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
+  }, 15_000)
+
+  it('collapses Live Pool card to first 5 Up Next Students by default with summary counts and expands/collapses cleanly', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    const roster = [
+      'Maya Lin',
+      'Leo Patel',
+      'Amara Okafor',
+      'Zoe Diaz',
+      'Samir Khan',
+      'Nora Wu',
+      'Eli Brooks',
+      'Tessa Vance',
+    ]
+    await setupClassWithStudents(user, 'Period 5 — Biology', roster)
+    await openSlotStage(user)
+
+    const rail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+
+    // Collapsed by default: shows Up Next header count (8), first 5 Students only, compact summary, and Show all (8)
+    expect(within(rail).getByText(/up next · round 1 \(8\)/i)).toBeInTheDocument()
+    for (const name of roster.slice(0, 5)) {
+      expect(
+        within(rail).getByRole('button', { name: new RegExp(`bench ${name}`, 'i') }),
+      ).toBeInTheDocument()
+    }
+    for (const name of roster.slice(5)) {
+      expect(
+        within(rail).queryByRole('button', { name: new RegExp(`bench ${name}`, 'i') }),
+      ).not.toBeInTheDocument()
+    }
+    expect(within(rail).getByText(/0 picked · 0 skipped/i)).toBeInTheDocument()
+    expect(within(rail).queryByText(/picked this round/i)).not.toBeInTheDocument()
+
+    const showAllBtn = within(rail).getByRole('button', { name: /show all \(8\)/i })
+    expect(showAllBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // Expand -> reveals all 8 Up Next Students + Picked This Round section
+    await user.click(showAllBtn)
+    const showLessBtn = within(rail).getByRole('button', { name: /show less/i })
+    expect(showLessBtn).toHaveAttribute('aria-expanded', 'true')
+    for (const name of roster) {
+      expect(
+        within(rail).getByRole('button', { name: new RegExp(`bench ${name}`, 'i') }),
+      ).toBeInTheDocument()
+    }
+    expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
+
+    // Bench Tessa Vance, then collapse -> back to 5-Student compact view with 0 picked · 1 skipped
+    await user.click(within(rail).getByRole('button', { name: /bench tessa vance/i }))
+    await user.click(within(rail).getByRole('button', { name: /show less/i }))
+
+    expect(within(rail).getByText(/up next · round 1 \(7\)/i)).toBeInTheDocument()
+    expect(
+      within(rail).queryByRole('button', { name: /bench nora wu/i }),
+    ).not.toBeInTheDocument()
+    expect(within(rail).getByText(/0 picked · 1 skipped/i)).toBeInTheDocument()
+    expect(within(rail).queryByText(/skipped \(0 absent/i)).not.toBeInTheDocument()
+
+    // Pick 1 Student while collapsed -> summary updates to 1 picked · 1 skipped, still max 5 Up Next chips
+    await user.click(screen.getByRole('button', { name: /pull lever/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+    const winnerName = within(spotlight).getByRole('heading', { level: 3 }).textContent!.trim()
+    await user.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    expect(within(rail).getByText(/up next · round 1 \(6\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/1 picked · 1 skipped/i)).toBeInTheDocument()
+    expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(5)
+
+    // Expand -> full Picked This Round & Skipped sections with working 1-click return & un-bench
+    await user.click(within(rail).getByRole('button', { name: /show all \(8\)/i }))
+    expect(within(rail).getByText(/picked this round \(1\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/skipped \(0 absent · 1 benched\)/i)).toBeInTheDocument()
+    expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(6)
+
+    await user.click(
+      within(rail).getByRole('button', { name: new RegExp(`return ${winnerName} to pool`, 'i') }),
+    )
+    await user.click(within(rail).getByRole('button', { name: /un-bench tessa vance/i }))
+    expect(within(rail).getByText(/up next · round 1 \(8\)/i)).toBeInTheDocument()
+    expect(within(rail).getByText(/picked this round \(0\)/i)).toBeInTheDocument()
+
+    // Collapse again -> returns to compact 5-Student summary view
+    await user.click(within(rail).getByRole('button', { name: /show less/i }))
+    expect(within(rail).getAllByRole('button', { name: /^bench /i })).toHaveLength(5)
+    expect(within(rail).getByText(/0 picked · 0 skipped/i)).toBeInTheDocument()
+  }, 15_000)
+
+  it('toggles Projector Focus from the header only on a Mode stage, hiding/restoring the right rail and Set Default while picking still works', async () => {
+    installReducedMotionMock(true)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await setupClassWithStudents(user, 'Period 2 — Math', [
+      'Maya Lin',
+      'Leo Patel',
+      'Zoe Diaz',
+    ])
+    await openNamePicker(user)
+
+    // 6-Mode grid view must NOT show Projector Focus in header
+    expect(
+      screen.queryByRole('button', { name: /projector focus/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /exit focus/i }),
+    ).not.toBeInTheDocument()
+
+    // Open Spin Wheel stage (not default, so stage top bar shows "Set Default")
+    const wheelCard = screen.getByRole('heading', { name: 'Spin Wheel' }).closest('article')!
+    await user.click(within(wheelCard).getByRole('button', { name: /open stage/i }))
+
+    const header = screen.getByRole('banner')
+    const focusBtn = within(header).getByRole('button', { name: /projector focus/i })
+    expect(focusBtn).toHaveAttribute('aria-pressed', 'false')
+
+    expect(
+      screen.getByRole('complementary', { name: /live fairness pool and rules/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^set default$/i })).toBeInTheDocument()
+
+    // Turn Projector Focus on
+    await user.click(focusBtn)
+    const exitBtn = within(header).getByRole('button', { name: /exit focus/i })
+    expect(exitBtn).toHaveAttribute('aria-pressed', 'true')
+
+    expect(
+      screen.queryByRole('complementary', { name: /live fairness pool and rules/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /^set default$/i }),
+    ).not.toBeInTheDocument()
+
+    // Navigation, Mode title, category badge, and centered stage remain visible & working
+    expect(screen.getByRole('button', { name: /all 6 modes/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Spin Wheel' })).toBeInTheDocument()
+    expect(screen.getByText('Everyone Visible')).toBeInTheDocument()
+    const stage = screen.getByRole('region', { name: /spin wheel stage/i })
+    expect(stage).toBeInTheDocument()
+
+    // Picking still works in Projector Focus mode
+    await user.click(within(stage).getByRole('button', { name: /spin wheel/i }))
+    const spotlight = await screen.findByRole('dialog', { name: /selected student/i })
+    await user.click(within(spotlight).getByRole('button', { name: /good try/i }))
+    await user.click(within(spotlight).getByRole('button', { name: /close winner spotlight/i }))
+
+    // Click Exit Focus -> restores rail (with the recorded pick) and Set Default
+    await user.click(exitBtn)
+    const restoredFocusBtn = within(header).getByRole('button', {
+      name: /projector focus/i,
+    })
+    expect(restoredFocusBtn).toHaveAttribute('aria-pressed', 'false')
+    const restoredRail = screen.getByRole('complementary', {
+      name: /live fairness pool and rules/i,
+    })
+    expect(restoredRail).toBeInTheDocument()
+    expect(within(restoredRail).getByText(/session pick log \(1\)/i)).toBeInTheDocument()
+    expect(within(restoredRail).getByText('+1 Good try')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^set default$/i })).toBeInTheDocument()
+
+    // Returning to 6-Mode grid hides the Projector Focus toggle again
+    await user.click(screen.getByRole('button', { name: /all 6 modes/i }))
+    expect(
+      screen.queryByRole('button', { name: /projector focus/i }),
+    ).not.toBeInTheDocument()
   }, 15_000)
 })
