@@ -3,7 +3,7 @@ import { Flag } from 'lucide-react'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerSkinStageProps } from './types'
+import { firstName, type PickerModeStageProps } from './types'
 
 const LANE_COLORS = [
   '#2563EB', // Cobalt
@@ -32,7 +32,7 @@ function buildRaceContenders(
   return picked.sort((a, b) => a.id.localeCompare(b.id))
 }
 
-export function HorseRaceSkin({
+export function StudentRaceMode({
   eligible,
   remaining,
   winner,
@@ -41,7 +41,7 @@ export function HorseRaceSkin({
   reducedMotion,
   onTrigger,
   onRevealComplete,
-}: PickerSkinStageProps) {
+}: PickerModeStageProps) {
   const liveContenders = useMemo(
     () => buildRaceContenders(remaining, eligible, winner, phase !== 'idle'),
     [remaining, eligible, winner, phase],
@@ -155,7 +155,7 @@ export function HorseRaceSkin({
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#111111] px-2.5 py-1 font-mono-num text-xs font-extrabold text-[#60A5FA] uppercase">
               <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-              Classroom Derby · {contenders.length} Lanes
+              Classroom Sprint · {contenders.length} Lanes
             </span>
             {isRevealed && winner && (
               <span className="rounded-md border-2 border-[#111111] bg-[#16A34A] px-2.5 py-1 font-mono-num text-xs font-extrabold text-white uppercase">

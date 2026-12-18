@@ -30,10 +30,10 @@ export interface RosterToolSlot {
   sort: RosterSortMode
 }
 
-export type PickerSkinId = 'slot' | 'wheel' | 'cards' | 'gacha' | 'race' | 'claw'
+export type PickerModeId = 'slot' | 'wheel' | 'cards' | 'gacha' | 'race' | 'claw'
 
 export interface PickerToolSlot {
-  defaultSkin: PickerSkinId
+  defaultMode: PickerModeId
   fairNoRepeat: boolean
   skipAbsent: boolean
   skipCountsAsPicked: boolean

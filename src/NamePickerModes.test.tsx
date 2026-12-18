@@ -78,18 +78,18 @@ async function setupClassWithStudents(
   await user.click(screen.getByRole('button', { name: /^classroom$/i }))
 }
 
-async function openSkinStage(
+async function openModeStage(
   user: ReturnType<typeof userEvent.setup>,
-  skinName: string,
+  modeName: string,
 ) {
   const dock = screen.getByRole('complementary', { name: /tool dock/i })
   await user.click(within(dock).getByRole('button', { name: /name picker/i }))
-  const card = screen.getByRole('heading', { name: skinName }).closest('article')!
+  const card = screen.getByRole('heading', { name: modeName }).closest('article')!
   await user.click(within(card).getByRole('button', { name: /open stage/i }))
-  return screen.getByRole('region', { name: new RegExp(`${skinName} stage`, 'i') })
+  return screen.getByRole('region', { name: new RegExp(`${modeName} stage`, 'i') })
 }
 
-describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
+describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -113,7 +113,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     await user.click(screen.getByRole('button', { name: /zoe diaz: present/i }))
     await user.click(screen.getByRole('button', { name: /zoe diaz: late/i }))
 
-    const stage = await openSkinStage(user, 'Spin Wheel')
+    const stage = await openModeStage(user, 'Spin Wheel')
     const wheelImg = within(stage).getByRole('img', {
       name: /spin wheel showing 3/i,
     })
@@ -174,7 +174,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     render(<App />)
 
     await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
-    const stage = await openSkinStage(user, 'Spin Wheel')
+    const stage = await openModeStage(user, 'Spin Wheel')
 
     await user.click(within(stage).getByRole('button', { name: /spin wheel/i }))
     expect(
@@ -193,7 +193,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
       'Leo Patel',
       'Amara Okafor',
     ])
-    const stage = await openSkinStage(user, 'Mystery Card Flip')
+    const stage = await openModeStage(user, 'Mystery Card Flip')
 
     for (let n = 1; n <= 6; n++) {
       expect(
@@ -234,7 +234,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     render(<App />)
 
     await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
-    const stage = await openSkinStage(user, 'Mystery Card Flip')
+    const stage = await openModeStage(user, 'Mystery Card Flip')
 
     await user.click(within(stage).getByRole('button', { name: /mystery card #?2/i }))
     expect(await within(stage).findByText(/card #2 winner/i)).toBeInTheDocument()
@@ -254,7 +254,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
       'Leo Patel',
       'Amara Okafor',
     ])
-    const stage = await openSkinStage(user, 'Gacha Capsule')
+    const stage = await openModeStage(user, 'Gacha Capsule')
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
 
@@ -292,7 +292,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     render(<App />)
 
     await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
-    const stage = await openSkinStage(user, 'Gacha Capsule')
+    const stage = await openModeStage(user, 'Gacha Capsule')
 
     await user.click(within(stage).getByRole('button', { name: /turn gacha crank/i }))
     expect(
@@ -300,7 +300,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     ).toBeInTheDocument()
   }, 15_000)
 
-  it('Horse Race renders up to 6 lanes from eligible pool, runs photo finish with sound/Mute and Space trigger', async () => {
+  it('Student Race renders up to 6 lanes from eligible pool, runs photo finish with sound/Mute and Space trigger', async () => {
     const { createOscillator } = installAudioMock()
     installReducedMotionMock(false)
     const user = userEvent.setup()
@@ -319,8 +319,8 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     await user.click(screen.getByRole('button', { name: /zoe diaz: present/i }))
     await user.click(screen.getByRole('button', { name: /zoe diaz: late/i }))
 
-    const stage = await openSkinStage(user, 'Horse Race')
-    expect(within(stage).getByText(/classroom derby · 6 lanes/i)).toBeInTheDocument()
+    const stage = await openModeStage(user, 'Student Race')
+    expect(within(stage).getByText(/classroom sprint · 6 lanes/i)).toBeInTheDocument()
     expect(within(stage).queryByText('Zoe')).not.toBeInTheDocument()
 
     vi.useFakeTimers({
@@ -364,13 +364,13 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
   }, 15_000)
 
-  it('Horse Race finishes instantaneously when prefers-reduced-motion is enabled', async () => {
+  it('Student Race finishes instantaneously when prefers-reduced-motion is enabled', async () => {
     installReducedMotionMock(true)
     const user = userEvent.setup()
     render(<App />)
 
     await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
-    const stage = await openSkinStage(user, 'Horse Race')
+    const stage = await openModeStage(user, 'Student Race')
 
     await user.click(within(stage).getByRole('button', { name: /^start race$/i }))
     expect(
@@ -389,7 +389,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
       'Leo Patel',
       'Amara Okafor',
     ])
-    const stage = await openSkinStage(user, 'Claw Machine')
+    const stage = await openModeStage(user, 'Claw Machine')
 
     // Bench Amara Okafor in Live Fairness Pool rail
     const rail = screen.getByRole('complementary', {
@@ -448,7 +448,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     render(<App />)
 
     await setupClassWithStudents(user, 'Period 3 — Science', ['Maya Lin', 'Leo Patel'])
-    const stage = await openSkinStage(user, 'Claw Machine')
+    const stage = await openModeStage(user, 'Claw Machine')
 
     await user.click(within(stage).getByRole('button', { name: /^drop claw$/i }))
     expect(await within(stage).findByText(/^caught$/i)).toBeInTheDocument()
@@ -457,7 +457,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     ).toBeInTheDocument()
   }, 15_000)
 
-  it('shares the fair no-repeat Live Pool across skins and persists stage Set Default across remounts', async () => {
+  it('shares the fair no-repeat Live Pool across Modes and persists stage Set Default across remounts', async () => {
     installReducedMotionMock(true)
     const user = userEvent.setup()
     const firstRender = render(<App />)
@@ -469,10 +469,10 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     ])
 
     // Open Spin Wheel, star it as Default from stage, pick 1 Student
-    const wheelStage = await openSkinStage(user, 'Spin Wheel')
-    await user.click(screen.getByRole('button', { name: /set wheel default/i }))
+    const wheelStage = await openModeStage(user, 'Spin Wheel')
+    await user.click(screen.getByRole('button', { name: /^set default$/i }))
     expect(
-      screen.getByRole('button', { name: /default skin for class/i }),
+      screen.getByRole('button', { name: /default mode for class/i }),
     ).toBeDisabled()
 
     await user.click(within(wheelStage).getByRole('button', { name: /spin wheel/i }))
@@ -481,7 +481,7 @@ describe('<App /> — Name Picker Remaining Five Skins (#20)', () => {
     await user.click(within(sp1).getByRole('button', { name: /close winner spotlight/i }))
 
     // Switch to Claw Machine -> already-picked Student is in Picked This Round & excluded from bin
-    await user.click(screen.getByRole('button', { name: /all 6 skins/i }))
+    await user.click(screen.getByRole('button', { name: /all 6 modes/i }))
     const clawCard = screen.getByRole('heading', { name: 'Claw Machine' }).closest('article')!
     await user.click(within(clawCard).getByRole('button', { name: /open stage/i }))
     const clawStage = screen.getByRole('region', { name: /claw machine stage/i })

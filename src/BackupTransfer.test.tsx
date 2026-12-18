@@ -101,7 +101,7 @@ function seedFullDocument(overrides?: Partial<ZingifiedDocument>): ZingifiedDocu
         toolSlots: {
           roster: { viewMode: 'rows', absenteesOnly: true, sort: 'points' },
           picker: {
-            defaultSkin: 'wheel',
+            defaultMode: 'wheel',
             fairNoRepeat: true,
             skipAbsent: true,
             skipCountsAsPicked: false,
@@ -382,7 +382,7 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
       render(<App />)
       const persisted = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
       expect(persisted.classes[0].toolSlots.roster).toMatchObject({ viewMode: 'rows', absenteesOnly: true, sort: 'points' })
-      expect(persisted.classes[0].toolSlots.picker).toMatchObject({ defaultSkin: 'wheel', roundNumber: 3, pickedIds: ['stu-1'] })
+      expect(persisted.classes[0].toolSlots.picker).toMatchObject({ defaultMode: 'wheel', roundNumber: 3, pickedIds: ['stu-1'] })
       expect(persisted.classes[0].toolSlots.groups).toMatchObject({ mode: 'bySize', nameTheme: 'space' })
       expect(persisted.classes[0].toolSlots.timer).toMatchObject({ durationSec: 240, activityLabel: 'Lab Opener', alarmSound: 'arcade', finalTicks: false })
       expect(persisted.classes[0].toolSlots.leaderboard).toMatchObject({ termLabel: 'Winter Term' })
@@ -643,7 +643,7 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
       expect(copy2.pointAwards[0].amount).toBe(2)
 
       expect(copy2.toolSlots.picker).toMatchObject({
-        defaultSkin: 'wheel',
+        defaultMode: 'wheel',
         pickedIds: [newMayaId],
         excludedIds: [newLeoId],
         roundNumber: 3,

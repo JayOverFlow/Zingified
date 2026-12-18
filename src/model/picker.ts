@@ -1,30 +1,28 @@
 import { getLocalDateKey, getStudentStatus } from './classroom'
 import type {
   Classroom,
-  PickerSkinId,
+  PickerModeId,
   PickerToolSlot,
   Student,
 } from './types'
 
-export interface PickerSkinDef {
-  id: PickerSkinId
+export interface PickerModeDef {
+  id: PickerModeId
   name: string
   shortName: string
   tagline: string
-  paceLabel: string
   vibeTag: string
   accentHex: string
   ctaLabel: string
   implemented: boolean
 }
 
-export const PICKER_SKINS: readonly PickerSkinDef[] = [
+export const PICKER_MODES: readonly PickerModeDef[] = [
   {
     id: 'slot',
     name: 'Slot Machine',
     shortName: 'Slots',
-    tagline: '3-row vertical reel drum — center payline wins + pull lever',
-    paceLabel: '2.7s · Punchy',
+    tagline: 'Pull the lever and spin the reels to land on a Student.',
     vibeTag: 'Classic Suspense',
     accentHex: '#2563EB',
     ctaLabel: 'Pull Lever',
@@ -34,8 +32,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     id: 'wheel',
     name: 'Spin Wheel',
     shortName: 'Wheel',
-    tagline: 'Prize wheel with peg ticks & flapper bounce',
-    paceLabel: '3.4s · Smooth',
+    tagline: 'Spin the big wheel and see who the pointer lands on.',
     vibeTag: 'Everyone Visible',
     accentHex: '#16A34A',
     ctaLabel: 'Spin Wheel',
@@ -45,8 +42,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     id: 'cards',
     name: 'Mystery Card Flip',
     shortName: 'Cards',
-    tagline: 'Shuffle 6 cards — auto-flip or let class pick #1–6',
-    paceLabel: '1.8s · Snappy',
+    tagline: 'Let the class pick a mystery card to reveal the chosen Student.',
     vibeTag: 'Class Choice',
     accentHex: '#7C3AED',
     ctaLabel: 'Shuffle & Flip',
@@ -56,8 +52,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     id: 'gacha',
     name: 'Gacha Capsule',
     shortName: 'Gacha',
-    tagline: 'Turn the crank, drop a capsule & pop it open',
-    paceLabel: '2.6s · Playful',
+    tagline: 'Turn the crank to drop a surprise capsule and pop it open.',
     vibeTag: 'Toy Surprise',
     accentHex: '#E11D48',
     ctaLabel: 'Turn Crank',
@@ -65,10 +60,9 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
   },
   {
     id: 'race',
-    name: 'Horse Race',
+    name: 'Student Race',
     shortName: 'Race',
-    tagline: '6-lane sprint with lead changes & photo finish',
-    paceLabel: '3.8s · Hype',
+    tagline: 'Line up the class and watch everyone sprint to the finish line.',
     vibeTag: 'Crowd Energy',
     accentHex: '#EA580C',
     ctaLabel: 'Start Race',
@@ -78,8 +72,7 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
     id: 'claw',
     name: 'Claw Machine',
     shortName: 'Claw',
-    tagline: 'Arcade crane glides, drops & hoists a Student',
-    paceLabel: '3.0s · Arcade',
+    tagline: 'Drop the arcade claw into the pile to hoist up a Student.',
     vibeTag: 'Tactile Drama',
     accentHex: '#0D9488',
     ctaLabel: 'Drop Claw',
@@ -87,10 +80,10 @@ export const PICKER_SKINS: readonly PickerSkinDef[] = [
   },
 ] as const
 
-const VALID_SKIN_IDS = new Set<PickerSkinId>(PICKER_SKINS.map((s) => s.id))
+const VALID_MODE_IDS = new Set<PickerModeId>(PICKER_MODES.map((m) => m.id))
 
-export function getSkinDef(id: PickerSkinId): PickerSkinDef {
-  return PICKER_SKINS.find((s) => s.id === id) ?? PICKER_SKINS[0]
+export function getModeDef(id: PickerModeId): PickerModeDef {
+  return PICKER_MODES.find((m) => m.id === id) ?? PICKER_MODES[0]
 }
 
 function sanitizeIdList(raw: unknown, validStudentIds: Set<string>): string[] {
@@ -112,8 +105,8 @@ export function getPickerToolSlot(cls: Classroom): PickerToolSlot {
     raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const validIds = new Set(cls.students.map((s) => s.id))
 
-  const defaultSkin = VALID_SKIN_IDS.has(record.defaultSkin as PickerSkinId)
-    ? (record.defaultSkin as PickerSkinId)
+  const defaultMode = VALID_MODE_IDS.has(record.defaultMode as PickerModeId)
+    ? (record.defaultMode as PickerModeId)
     : 'slot'
 
   const roundNumber =
@@ -124,7 +117,7 @@ export function getPickerToolSlot(cls: Classroom): PickerToolSlot {
       : 1
 
   return {
-    defaultSkin,
+    defaultMode,
     fairNoRepeat:
       typeof record.fairNoRepeat === 'boolean' ? record.fairNoRepeat : true,
     skipAbsent:
@@ -197,7 +190,7 @@ export interface PickHistoryItem {
   id: string
   studentId: string
   studentName: string
-  skin: PickerSkinId
+  mode: PickerModeId
   outcome: PickOutcome | 'pending'
   pointsAwarded: number
   roundNumber: number

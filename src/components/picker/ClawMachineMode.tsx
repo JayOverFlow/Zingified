@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerSkinStageProps } from './types'
+import { firstName, type PickerModeStageProps } from './types'
 
 type ClawStage = 'idle' | 'gliding' | 'dropping' | 'grabbing' | 'hoisting' | 'caught'
 
@@ -39,7 +39,7 @@ function slotCenterX(index: number, total: number): number {
   return 12 + index * step
 }
 
-export function ClawMachineSkin({
+export function ClawMachineMode({
   eligible,
   remaining,
   winner,
@@ -48,7 +48,7 @@ export function ClawMachineSkin({
   reducedMotion,
   onTrigger,
   onRevealComplete,
-}: PickerSkinStageProps) {
+}: PickerModeStageProps) {
   const liveBin = useMemo(
     () => buildBinStudents(remaining, eligible, winner, phase !== 'idle'),
     [remaining, eligible, winner, phase],

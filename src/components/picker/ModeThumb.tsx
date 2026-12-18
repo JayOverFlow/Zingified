@@ -1,7 +1,7 @@
-import type { PickerSkinId } from '../../model/types'
+import type { PickerModeId } from '../../model/types'
 
-export function SkinThumb({ skin }: { skin: PickerSkinId }) {
-  switch (skin) {
+export function ModeThumb({ mode }: { mode: PickerModeId }) {
+  switch (mode) {
     case 'slot':
       return (
         <svg viewBox="0 0 180 100" className="h-24 w-full" aria-hidden="true">

@@ -3,20 +3,9 @@ import { playPickerSound } from '../../model/pickerSound'
 import type { Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
 
-import type { PickerPhase } from './types'
+import type { PickerModeStageProps } from './types'
 
-export type { PickerPhase }
-
-interface SlotMachineSkinProps {
-  eligible: Student[]
-  remaining?: Student[]
-  winner: Student | null
-  phase: PickerPhase
-  muted: boolean
-  reducedMotion: boolean
-  onTrigger: () => void
-  onRevealComplete: () => void
-}
+export type { PickerPhase } from './types'
 
 const FALLBACK_STUDENT: Student = {
   id: 'empty',
@@ -36,7 +25,7 @@ function getTriplet(
   return [prev, curr, next]
 }
 
-export function SlotMachineSkin({
+export function SlotMachineMode({
   eligible,
   winner,
   phase,
@@ -44,7 +33,7 @@ export function SlotMachineSkin({
   reducedMotion,
   onTrigger,
   onRevealComplete,
-}: SlotMachineSkinProps) {
+}: PickerModeStageProps) {
   const [rows, setRows] = useState<[Student, Student, Student]>(() =>
     getTriplet(1, eligible.length > 0 ? eligible : [FALLBACK_STUDENT]),
   )

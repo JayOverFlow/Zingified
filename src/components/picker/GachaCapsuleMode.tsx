@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { playPickerSound } from '../../model/pickerSound'
 import { DoodleAvatar } from '../DoodleAvatar'
-import { firstName, type PickerSkinStageProps } from './types'
+import { firstName, type PickerModeStageProps } from './types'
 
 const CAPSULE_COLORS = [
   '#2563EB', // Cobalt
@@ -26,7 +26,7 @@ const DOME_CAPSULES = [
 
 type GachaStage = 'idle' | 'cranking' | 'dropping' | 'open'
 
-export function GachaCapsuleSkin({
+export function GachaCapsuleMode({
   eligible,
   winner,
   phase,
@@ -34,7 +34,7 @@ export function GachaCapsuleSkin({
   reducedMotion,
   onTrigger,
   onRevealComplete,
-}: PickerSkinStageProps) {
+}: PickerModeStageProps) {
   const [stage, setStage] = useState<GachaStage>('idle')
   const [crankAngle, setCrankAngle] = useState(0)
   const [capsuleColor, setCapsuleColor] = useState('#E11D48')
