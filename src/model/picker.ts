@@ -45,7 +45,7 @@ export const PICKER_MODES: readonly PickerModeDef[] = [
     tagline: 'Let the class pick a mystery card to reveal the chosen Student.',
     vibeTag: 'Class Choice',
     accentHex: '#7C3AED',
-    ctaLabel: 'Shuffle & Flip',
+    ctaLabel: 'Pick a Card',
     implemented: true,
   },
   {

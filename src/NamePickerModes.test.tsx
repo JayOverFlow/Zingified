@@ -367,7 +367,7 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     ).toBeInTheDocument()
   }, 15_000)
 
-  it('Mystery Card Flip supports picking numbered cards #1–#6, automatic Shuffle & Flip (Space), Mute, and reduced motion', async () => {
+  it('Mystery Card Flip renders Arcade Foil cards with "Pick a card", disables Space, supports Shuffle, 2-step focus modal (Choose Other Card / Reveal Card), duration-scaled suspense, and Mute', async () => {
     const { createOscillator } = installAudioMock()
     installReducedMotionMock(false)
     const user = userEvent.setup()
@@ -380,40 +380,109 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     ])
     const stage = await openModeStage(user, 'Mystery Card Flip')
 
+    // Single "Pick a card" prompt, no "Tap to flip", no "Zing"/"Admit"/"ZNG-", no auto-pick CTA
+    expect(within(stage).getByText(/^pick a card$/i)).toBeInTheDocument()
+    expect(within(stage).queryByText(/tap to flip/i)).not.toBeInTheDocument()
+    expect(within(stage).queryByText(/zing|admit|zng-/i)).not.toBeInTheDocument()
+    expect(
+      within(stage).queryByRole('button', { name: /shuffle & flip/i }),
+    ).not.toBeInTheDocument()
+
     for (let n = 1; n <= 6; n++) {
       expect(
         within(stage).getByRole('button', { name: new RegExp(`mystery card #?${n}`, 'i') }),
       ).toBeInTheDocument()
     }
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
 
-    // Manual class choice: click card #4
+    // Pressing Space does nothing on Mystery Card Flip
+    const callsBeforeSpace = createOscillator.mock.calls.length
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(createOscillator.mock.calls.length).toBe(callsBeforeSpace)
+    expect(
+      within(stage).queryByRole('button', { name: /reveal card/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    // Optional standalone Shuffle shuffles without picking a winner
+    fireEvent.click(within(stage).getByRole('button', { name: /^shuffle$/i }))
+    expect(within(stage).getByRole('button', { name: /shuffling/i })).toBeDisabled()
+    act(() => {
+      vi.advanceTimersByTime(650)
+    })
+    expect(within(stage).getByRole('button', { name: /^shuffle$/i })).toBeEnabled()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    // Step 1 -> Step 2: Pick card #4 -> focus modal opens with Reveal Card & Choose Other Card
     fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?4/i }))
-    expect(within(stage).getByRole('button', { name: /shuffling deck/i })).toBeDisabled()
+    const focusModal = within(stage).getByRole('dialog', { name: /card #4/i })
+    expect(focusModal.className).toMatch(/bg-black\/45/)
+    expect(within(focusModal).getByRole('button', { name: /reveal card/i })).toBeInTheDocument()
+    expect(
+      within(focusModal).getByRole('button', { name: /choose other card/i }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    // Choose Other Card returns card to table so class can pick another card
+    fireEvent.click(within(focusModal).getByRole('button', { name: /choose other card/i }))
+    expect(within(stage).queryByRole('dialog', { name: /card #4/i })).not.toBeInTheDocument()
+
+    // Pick card #1 under Fast 2s suspense duration -> still building up at 1000ms, flips & opens spotlight by 2100ms
+    fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?1/i }))
+    const focusModal1 = within(stage).getByRole('dialog', { name: /card #1/i })
+    fireEvent.click(within(focusModal1).getByRole('button', { name: /reveal card/i }))
 
     act(() => {
-      vi.advanceTimersByTime(1800)
+      vi.advanceTimersByTime(1000)
     })
-    expect(within(stage).getByText(/card #4 winner/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
     expect(createOscillator).toHaveBeenCalled()
 
+    act(() => {
+      vi.advanceTimersByTime(1100)
+    })
+    expect(within(stage).getByText(/card #1 winner/i)).toBeInTheDocument()
     const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
     fireEvent.click(within(spotlight1).getByRole('button', { name: /nailed it/i }))
     fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
 
-    // Mute and trigger automatic Shuffle & Flip via Space -> silent
+    // Drama 9s + Mute -> still building up at 4500ms, flips by 9100ms with zero new audio
     const callsBeforeMute = createOscillator.mock.calls.length
     fireEvent.keyDown(window, { key: 'm' })
-    fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+    fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    fireEvent.click(within(stage).getByRole('button', { name: /mystery card #?3/i }))
+    const focusModal3 = within(stage).getByRole('dialog', { name: /card #3/i })
+    fireEvent.click(within(focusModal3).getByRole('button', { name: /reveal card/i }))
+
     act(() => {
-      vi.advanceTimersByTime(1800)
+      vi.advanceTimersByTime(4500)
+    })
+    expect(screen.queryByRole('dialog', { name: /selected student/i })).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(4600)
     })
     expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
+    expect(within(stage).getByText(/card #3 winner/i)).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
   }, 15_000)
 
-  it('Mystery Card Flip reveals chosen card #2 instantaneously when prefers-reduced-motion is enabled', async () => {
+  it('Mystery Card Flip reveals chosen card #2 instantaneously on Reveal Card when prefers-reduced-motion is enabled', async () => {
     installReducedMotionMock(true)
     const user = userEvent.setup()
     render(<App />)
@@ -422,6 +491,9 @@ describe('<App /> — Name Picker Remaining Five Modes (#20)', () => {
     const stage = await openModeStage(user, 'Mystery Card Flip')
 
     await user.click(within(stage).getByRole('button', { name: /mystery card #?2/i }))
+    const focusModal = within(stage).getByRole('dialog', { name: /card #2/i })
+    await user.click(within(focusModal).getByRole('button', { name: /reveal card/i }))
+
     expect(await within(stage).findByText(/card #2 winner/i)).toBeInTheDocument()
     expect(
       await screen.findByRole('dialog', { name: /selected student/i }),
