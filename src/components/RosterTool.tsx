@@ -67,6 +67,39 @@ interface RosterToolProps {
   onUpdateSlot: (patch: Partial<RosterToolSlot>) => void
 }
 
+function RosterSwitch({
+  id,
+  label,
+  checked,
+  onChange,
+}: {
+  id: string
+  label: string
+  checked: boolean
+  onChange: () => void
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-1.5"
+    >
+      <span className="text-sm font-bold">{label}</span>
+      <span className="relative inline-flex items-center">
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          onChange={onChange}
+          className="peer sr-only"
+        />
+        <span className="h-7 w-12 rounded-full border-2 border-[#111111] bg-white transition peer-checked:bg-[#111111]" />
+        <span className="pointer-events-none absolute left-1 h-4.5 w-4.5 rounded-full border-2 border-[#111111] bg-[#60A5FA] transition-transform peer-checked:translate-x-5" />
+      </span>
+    </label>
+  )
+}
+
 export function RosterModeToggle({
   manageMode,
   onChangeManageMode,
@@ -253,43 +286,19 @@ export function RosterTool({
               </>
             ) : (
               <>
-                <label
-                  htmlFor="roster-absentees-only"
-                  className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-1.5"
-                >
-                  <span className="text-sm font-bold">Absentees-only</span>
-                  <span className="relative inline-flex items-center">
-                    <input
-                      id="roster-absentees-only"
-                      type="checkbox"
-                      role="switch"
-                      checked={absenteesOnly}
-                      onChange={() => onUpdateSlot({ absenteesOnly: !absenteesOnly })}
-                      className="peer sr-only"
-                    />
-                    <span className="h-7 w-12 rounded-full border-2 border-[#111111] bg-white transition peer-checked:bg-[#111111]" />
-                    <span className="pointer-events-none absolute left-1 h-4.5 w-4.5 rounded-full border-2 border-[#111111] bg-[#60A5FA] transition-transform peer-checked:translate-x-5" />
-                  </span>
-                </label>
+                <RosterSwitch
+                  id="roster-absentees-only"
+                  label="Absentees-only"
+                  checked={absenteesOnly}
+                  onChange={() => onUpdateSlot({ absenteesOnly: !absenteesOnly })}
+                />
 
-                <label
-                  htmlFor="roster-hide-points"
-                  className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-1.5"
-                >
-                  <span className="text-sm font-bold">Hide Points</span>
-                  <span className="relative inline-flex items-center">
-                    <input
-                      id="roster-hide-points"
-                      type="checkbox"
-                      role="switch"
-                      checked={hidePoints}
-                      onChange={() => onUpdateSlot({ hidePoints: !hidePoints })}
-                      className="peer sr-only"
-                    />
-                    <span className="h-7 w-12 rounded-full border-2 border-[#111111] bg-white transition peer-checked:bg-[#111111]" />
-                    <span className="pointer-events-none absolute left-1 h-4.5 w-4.5 rounded-full border-2 border-[#111111] bg-[#60A5FA] transition-transform peer-checked:translate-x-5" />
-                  </span>
-                </label>
+                <RosterSwitch
+                  id="roster-hide-points"
+                  label="Hide Points"
+                  checked={hidePoints}
+                  onChange={() => onUpdateSlot({ hidePoints: !hidePoints })}
+                />
 
                 {(summary.absent > 0 || summary.late > 0) && (
                   <button

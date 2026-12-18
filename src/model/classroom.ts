@@ -222,18 +222,18 @@ export function hasDuplicateStudentName(
   )
 }
 
-export function parsePastedStudentNames(
-  raw: string,
+export function dedupeStudentNames(
+  candidates: readonly string[],
   existingStudents: readonly Student[],
 ): { toAdd: string[]; skippedDuplicates: string[] } {
   const seen = new Set(existingStudents.map((s) => normalizeStudentNameKey(s.name)))
   const toAdd: string[] = []
   const skippedDuplicates: string[] = []
 
-  for (const line of raw.split(/\r?\n/)) {
-    const cleaned = line.trim().replace(/\s+/g, ' ')
+  for (const candidate of candidates) {
+    const cleaned = candidate.trim().replace(/\s+/g, ' ')
     if (!cleaned) continue
-    const key = cleaned.toLowerCase()
+    const key = normalizeStudentNameKey(cleaned)
     if (seen.has(key)) {
       skippedDuplicates.push(cleaned)
       continue
@@ -243,4 +243,11 @@ export function parsePastedStudentNames(
   }
 
   return { toAdd, skippedDuplicates }
+}
+
+export function parsePastedStudentNames(
+  raw: string,
+  existingStudents: readonly Student[],
+): { toAdd: string[]; skippedDuplicates: string[] } {
+  return dedupeStudentNames(raw.split(/\r?\n/), existingStudents)
 }

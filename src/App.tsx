@@ -5,11 +5,11 @@ import { AVATAR_OPTIONS } from './model/avatars'
 import {
   appendPointAward,
   cycleStudentAttendance,
+  dedupeStudentNames,
   getLatestPointAward,
   hasDuplicateStudentName,
   markAllPresent,
   normalizeRequiredName,
-  parsePastedStudentNames,
   removeStudentRecords,
   setStudentAttendance,
   undoLastPointAward,
@@ -290,7 +290,7 @@ export default function App() {
   const addStudentsBulk = (names: string[]) => {
     if (!activeClass || names.length === 0) return
     updateClassById(activeClass.id, (c) => {
-      const { toAdd } = parsePastedStudentNames(names.join('\n'), c.students)
+      const { toAdd } = dedupeStudentNames(names, c.students)
       if (toAdd.length === 0) return c
       const startIdx = c.students.length
       const nextStudents = toAdd.map((name, idx) => ({
