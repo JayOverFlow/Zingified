@@ -67,7 +67,7 @@ export function SlotMachineMode({
     }
     playPickerSound('lever', mutedRef.current)
 
-    const leverTimer = window.setTimeout(() => setLeverPulled(false), 380)
+    const leverTimer = window.setTimeout(() => setLeverPulled(false), 320)
     const pool =
       eligibleRef.current.length > 0 ? eligibleRef.current : [winner]
     const foundIndex = pool.findIndex((s) => s.id === winner.id)
@@ -88,17 +88,18 @@ export function SlotMachineMode({
       }
     }
 
-    const totalSteps = 26
+    const clampedSec = clampSuspenseDuration(suspenseDurationSecRef.current)
+    const totalSteps = Math.round(18 + clampedSec * 4)
     const rawDelays = Array.from(
       { length: totalSteps },
-      (_, i) => 52 + Math.pow((i + 1) / totalSteps, 3) * 230,
+      (_, i) => 45 + Math.pow((i + 1) / totalSteps, 3) * 240,
     )
     const rawTotal = rawDelays.reduce((sum, d) => sum + d, 0)
-    const targetMs = clampSuspenseDuration(suspenseDurationSecRef.current) * 1000
-    const revealDelay = 180
-    const scale = (targetMs - revealDelay) / rawTotal
+    const targetMs = clampedSec * 1000
+    const revealDelay = 80
+    const scale = targetMs / rawTotal
     const startIndex =
-      (winnerIndex - totalSteps + pool.length * 10) % pool.length
+      (((winnerIndex - totalSteps) % pool.length) + pool.length) % pool.length
     const timers: number[] = []
     let cumulativeRaw = 0
 
@@ -137,12 +138,15 @@ export function SlotMachineMode({
 
   const isRunning = phase === 'running'
   const isRevealed = phase === 'revealed' && winner !== null
+  const leverTransition = leverPulled
+    ? 'transform 150ms cubic-bezier(0.22, 1, 0.36, 1)'
+    : 'transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1)'
 
   return (
     <div className="flex flex-col items-center justify-center py-2">
-      <div className="flex w-full max-w-[740px] items-center justify-center gap-0 sm:gap-2">
+      <div className="flex w-full max-w-[740px] items-center justify-center gap-0">
         {/* Main Arcade Cabinet */}
-        <div className="w-full max-w-[620px] rounded-2xl border-[3px] border-[#111111] bg-white p-4 shadow-[4px_4px_0_#111111] sm:p-6">
+        <div className="relative z-10 w-full max-w-[620px] rounded-2xl border-[3px] border-[#111111] bg-white p-4 shadow-[4px_4px_0_#111111] sm:p-6">
           {/* Marquee Top */}
           <div className="mb-4 flex items-center justify-between rounded-xl border-[3px] border-[#111111] bg-[#111111] px-4 py-2.5 text-white">
             <div className="flex items-center gap-2">
@@ -276,35 +280,74 @@ export function SlotMachineMode({
           </div>
         </div>
 
-        {/* Pullable Mechanical Lever */}
+        {/* Pullable Mechanical Lever on Vertical Cabinet Slot Track */}
         <div className="hidden flex-col items-center sm:flex">
           <button
             type="button"
             data-picker-trigger="true"
+            data-lever-pulled={leverPulled ? 'true' : 'false'}
             onClick={onTrigger}
             disabled={isRunning || eligible.length === 0}
             aria-label="Pull slot machine lever"
-            className="group relative flex h-60 min-h-11 w-16 min-w-11 flex-col items-center justify-center focus-visible:outline-offset-4 disabled:opacity-60"
+            className="group relative flex h-[264px] min-h-11 w-16 min-w-11 flex-col items-center justify-center focus-visible:outline-offset-4 disabled:opacity-60"
+            style={{ perspective: '280px' }}
           >
-            <div className="absolute left-0 h-20 w-7 rounded-r-lg border-y-[3px] border-r-[3px] border-[#111111] bg-[#111111]" />
-
+            {/* Cabinet Side Bracket + Vertical Recessed Slot Track */}
             <div
-              className="relative flex flex-col items-center transition-transform duration-200 ease-out"
+              aria-hidden="true"
+              data-lever-track="vertical"
+              className="absolute top-[96px] left-0 flex h-[156px] w-14 items-start justify-center rounded-r-xl border-y-[3px] border-r-[3px] border-[#111111] bg-[#2563EB] py-3 shadow-[4px_4px_0_#111111]"
+            >
+              {/* Recessed Vertical Slot Groove */}
+              <div className="relative h-full w-4 rounded-full border-2 border-[#111111] bg-[#111111] shadow-[inset_0_2px_0_rgba(255,255,255,0.18)]">
+                {/* Sliding Track Carriage */}
+                <div
+                  className="absolute top-1 left-1/2 h-6 w-7 -translate-x-1/2 rounded border-2 border-[#111111] bg-[#EFF6FF] shadow-[2px_2px_0_#111111]"
+                  style={{
+                    transform: leverPulled
+                      ? 'translateY(96px)'
+                      : 'translateY(0px)',
+                    transition: leverTransition,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* 2.5D Foreshortened Lever Arm + Knob (pulls straight down toward viewer, no sideways Z rotation) */}
+            <div
+              aria-hidden="true"
+              data-lever-arm="true"
+              className="pointer-events-none absolute top-2 left-7 flex -translate-x-1/2 flex-col items-center"
               style={{
-                transformOrigin: 'center 118px',
+                transformOrigin: 'center 124px',
                 transform: leverPulled
-                  ? 'rotate(46deg) translateY(14px)'
-                  : 'rotate(0deg)',
+                  ? 'translateY(96px) rotateX(-54deg) scale(1.16)'
+                  : 'translateY(0px) rotateX(0deg) scale(1)',
+                transition: leverTransition,
               }}
             >
-              <div className="h-14 w-14 rounded-full border-[3px] border-[#111111] bg-[#DC2626] shadow-[4px_4px_0_#111111] transition-transform group-hover:scale-105">
-                <div className="mt-2 ml-2.5 h-3 w-3 rounded-full bg-white/70" />
+              <div
+                className="h-14 w-14 rounded-full border-[3px] border-[#111111] bg-[#DC2626] transition-transform duration-150 group-hover:scale-105"
+                style={{
+                  boxShadow: leverPulled
+                    ? '6px 8px 0 #111111'
+                    : '4px 4px 0 #111111',
+                }}
+              >
+                <div className="mt-2 ml-2.5 h-3 w-3 rounded-full bg-white/75" />
               </div>
-              <div className="-mt-1 h-28 w-3.5 border-x-[3px] border-[#111111] bg-neutral-300" />
-              <div className="h-6 w-6 rounded-full border-[3px] border-[#111111] bg-[#111111]" />
+              <div
+                className="-mt-1 w-3.5 origin-bottom border-x-[3px] border-[#111111] bg-neutral-300"
+                style={{
+                  height: '58px',
+                  transform: leverPulled ? 'scaleY(0.68)' : 'scaleY(1)',
+                  transition: leverTransition,
+                }}
+              />
+              <div className="-mt-1 h-6 w-6 rounded-full border-[3px] border-[#111111] bg-[#111111]" />
             </div>
           </button>
-          <span className="font-mono-num text-[11px] font-extrabold tracking-wider text-[#111111] uppercase">
+          <span className="mt-1 font-mono-num text-[11px] font-extrabold tracking-wider text-[#111111] uppercase">
             PULL!
           </span>
         </div>

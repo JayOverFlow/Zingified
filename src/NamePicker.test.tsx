@@ -224,7 +224,12 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(stage).getByText('PAYLINE')).toBeInTheDocument()
     expect(within(stage).getByText('NEXT')).toBeInTheDocument()
     expect(within(stage).getByRole('button', { name: /pull lever/i })).toBeInTheDocument()
-    expect(within(stage).getByRole('button', { name: /pull slot machine lever/i })).toBeInTheDocument()
+    const leverBtn = within(stage).getByRole('button', { name: /pull slot machine lever/i })
+    expect(leverBtn).toBeInTheDocument()
+    expect(stage.querySelector('[data-lever-track="vertical"]')).toBeInTheDocument()
+    const leverArm = stage.querySelector('[data-lever-arm="true"]') as HTMLElement
+    expect(leverArm).toBeInTheDocument()
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
@@ -236,16 +241,21 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(createOscillator).not.toHaveBeenCalled()
     fireEvent.click(within(managerDialog).getByRole('button', { name: /done/i }))
 
-    // Space triggers decelerating roll with sound
+    // Space triggers vertical 2.5D lever pull (straight down + rotateX foreshortening, no sideways rotate) & sound
     fireEvent.keyDown(window, { code: 'Space', key: ' ' })
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
     expect(within(stage).getByRole('button', { name: /rolling drum/i })).toBeDisabled()
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'true')
+    expect(leverArm.style.transform).toContain('translateY(')
+    expect(leverArm.style.transform).toContain('rotateX(')
+    expect(leverArm.style.transform).not.toMatch(/\brotate\(/i)
     expect(createOscillator).toHaveBeenCalled()
 
-    // Decelerating roll is still running mid-spin at 1000ms, completes by 4500ms
+    // Lever springs back while decelerating roll continues mid-spin at 1000ms, completes shortly after 4s
     act(() => {
       vi.advanceTimersByTime(1000)
     })
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
 
     act(() => {
@@ -254,16 +264,20 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
     expect(within(stage).getByText('PICKED')).toBeInTheDocument()
 
-    // Dismiss winner spotlight if open, mute sound, pull mechanical lever -> silent
+    // Dismiss winner spotlight if open, mute sound, pull mechanical lever -> vertical pull & silent
     const callsBeforeMute = createOscillator.mock.calls.length
     if (screen.queryByRole('dialog')) {
       fireEvent.click(screen.getByRole('button', { name: /close/i }))
     }
     fireEvent.keyDown(window, { key: 'm' })
-    fireEvent.click(within(stage).getByRole('button', { name: /pull slot machine lever/i }))
+    fireEvent.click(leverBtn)
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'true')
+    expect(leverArm.style.transform).toContain('translateY(')
+    expect(leverArm.style.transform).toContain('rotateX(')
     act(() => {
       vi.advanceTimersByTime(4500)
     })
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
     expect(createOscillator.mock.calls.length).toBe(callsBeforeMute)
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
   })
@@ -282,7 +296,9 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     await user.click(within(slotCard).getByRole('button', { name: /open stage/i }))
 
     const stage = screen.getByRole('region', { name: /slot machine stage/i })
+    const leverBtn = within(stage).getByRole('button', { name: /pull slot machine lever/i })
     await user.click(within(stage).getByRole('button', { name: /pull lever/i }))
+    expect(leverBtn).toHaveAttribute('data-lever-pulled', 'false')
 
     // Instant fallback completes cleanly without multi-second reel timers
     expect(await within(stage).findByText('LOCKED!')).toBeInTheDocument()
@@ -688,6 +704,7 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
   }, 15_000)
 
   it('scales Slot Machine roll completion by Suspense Duration and still reveals instantly under prefers-reduced-motion', async () => {
+    const { createOscillator } = installAudioMock()
     installReducedMotionMock(false)
     const user = userEvent.setup()
     const firstRender = render(<App />)
@@ -698,39 +715,47 @@ describe('<App /> — Name Picker Core Stage, Fairness Rules, Live Pool & Slot M
     const stage = screen.getByRole('region', { name: /slot machine stage/i })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
-    // Fast 2s: still running at 1000ms, completes by 2100ms
+    // Fast 2s: still running at 1950ms, completes shortly after 2s (by 2100ms) with ticks + clunk + reveal
     fireEvent.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    const callsBeforeFast = createOscillator.mock.calls.length
     fireEvent.click(within(stage).getByRole('button', { name: /pull lever/i }))
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
 
     act(() => {
-      vi.advanceTimersByTime(1000)
+      vi.advanceTimersByTime(1950)
     })
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+    const callsMidFast = createOscillator.mock.calls.length
+    expect(callsMidFast).toBeGreaterThan(callsBeforeFast)
 
     act(() => {
-      vi.advanceTimersByTime(1100)
+      vi.advanceTimersByTime(150)
     })
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    expect(createOscillator.mock.calls.length).toBeGreaterThan(callsMidFast)
     const spotlight1 = screen.getByRole('dialog', { name: /selected student/i })
     fireEvent.click(within(spotlight1).getByRole('button', { name: /close winner spotlight/i }))
 
-    // Drama 9s: still running at 4500ms, completes by 9100ms
+    // Drama 9s: still running at 8950ms, completes shortly after 9s (by 9100ms)
     fireEvent.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    const callsBeforeDrama = createOscillator.mock.calls.length
     fireEvent.click(within(stage).getByRole('button', { name: /pull lever/i }))
 
     act(() => {
-      vi.advanceTimersByTime(4500)
+      vi.advanceTimersByTime(8950)
     })
     expect(within(stage).getByText('ROLLING…')).toBeInTheDocument()
+    const callsMidDrama = createOscillator.mock.calls.length
+    expect(callsMidDrama).toBeGreaterThan(callsBeforeDrama)
 
     act(() => {
-      vi.advanceTimersByTime(4600)
+      vi.advanceTimersByTime(150)
     })
     expect(within(stage).getByText('LOCKED!')).toBeInTheDocument()
+    expect(createOscillator.mock.calls.length).toBeGreaterThan(callsMidDrama)
     expect(screen.getByRole('dialog', { name: /selected student/i })).toBeInTheDocument()
 
-    // With prefers-reduced-motion: true, Drama 9s still reveals instantaneously
+    // With prefers-reduced-motion: true, Drama 9s still reveals instantaneously without lever pull
     vi.useRealTimers()
     firstRender.unmount()
     installReducedMotionMock(true)
