@@ -24,6 +24,14 @@ _Avoid_: Learner, pupil, user
 One of the app's classroom modules, always run against the currently selected **Class**: Roster & Attendance, Name Picker, Group Maker, Timer, Leaderboard, and Lesson Hooks.
 _Avoid_: Feature, page, widget
 
+**Mode**:
+One of the visual games a **Teacher** selects in Name Picker to pick a **Student**.
+_Avoid_: Skin, theme
+
+**Projector Focus**:
+A presentation toggle that hides **Teacher** controls and expands a **Tool**'s main stage for the classroom screen.
+_Avoid_: Fullscreen, presentation mode
+
 **Hook**:
 A short, surprising teaser built by the **Teacher** from the day's lesson, played at the start of class and ending with the class guessing the lesson before the Teacher reveals it.
 _Avoid_: Ice breaker, warm-up, energizer
