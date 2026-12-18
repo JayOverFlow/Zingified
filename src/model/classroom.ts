@@ -5,6 +5,7 @@ import type {
   RosterSortMode,
   RosterToolSlot,
   RosterViewMode,
+  Student,
 } from './types'
 
 export function getLocalDateKey(date = new Date()): string {
@@ -93,7 +94,7 @@ export function markAllPresent(
   return { ...cls, attendanceByDate: nextByDate }
 }
 
-const ROSTER_SORTS: readonly RosterSortMode[] = ['name', 'status', 'points']
+const ROSTER_SORTS: readonly RosterSortMode[] = ['name', 'status', 'points', 'points-asc']
 const ROSTER_VIEWS: readonly RosterViewMode[] = ['grid', 'rows']
 
 export function getRosterToolSlot(cls: Classroom): RosterToolSlot {
@@ -109,6 +110,7 @@ export function getRosterToolSlot(cls: Classroom): RosterToolSlot {
   return {
     viewMode,
     absenteesOnly: Boolean(record.absenteesOnly),
+    hidePoints: Boolean(record.hidePoints),
     sort,
   }
 }
@@ -203,4 +205,49 @@ export function normalizeRequiredName(
   const trimmed = raw.trim()
   if (!trimmed) return { value: null, error: emptyError }
   return { value: trimmed, error: null }
+}
+
+export function normalizeStudentNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+export function hasDuplicateStudentName(
+  students: readonly Student[],
+  candidateName: string,
+  excludeStudentId?: string,
+): boolean {
+  const key = normalizeStudentNameKey(candidateName)
+  return students.some(
+    (s) => s.id !== excludeStudentId && normalizeStudentNameKey(s.name) === key,
+  )
+}
+
+export function dedupeStudentNames(
+  candidates: readonly string[],
+  existingStudents: readonly Student[],
+): { toAdd: string[]; skippedDuplicates: string[] } {
+  const seen = new Set(existingStudents.map((s) => normalizeStudentNameKey(s.name)))
+  const toAdd: string[] = []
+  const skippedDuplicates: string[] = []
+
+  for (const candidate of candidates) {
+    const cleaned = candidate.trim().replace(/\s+/g, ' ')
+    if (!cleaned) continue
+    const key = normalizeStudentNameKey(cleaned)
+    if (seen.has(key)) {
+      skippedDuplicates.push(cleaned)
+      continue
+    }
+    seen.add(key)
+    toAdd.push(cleaned)
+  }
+
+  return { toAdd, skippedDuplicates }
+}
+
+export function parsePastedStudentNames(
+  raw: string,
+  existingStudents: readonly Student[],
+): { toAdd: string[]; skippedDuplicates: string[] } {
+  return dedupeStudentNames(raw.split(/\r?\n/), existingStudents)
 }

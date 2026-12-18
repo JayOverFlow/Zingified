@@ -217,6 +217,10 @@ describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call',
     await user.selectOptions(sortSelect, 'points')
     expect(getDisplayedNames()).toEqual(['Zoe Diaz', 'Maya Lin', 'Leo Park'])
 
+    // Sort: Least Points -> Leo Park (0), Maya Lin (1), Zoe Diaz (2)
+    await user.selectOptions(sortSelect, 'points-asc')
+    expect(getDisplayedNames()).toEqual(['Leo Park', 'Maya Lin', 'Zoe Diaz'])
+
     // Sort: Exceptions First -> Maya Lin (absent), Leo Park (late), Zoe Diaz (present)
     await user.selectOptions(sortSelect, 'status')
     expect(getDisplayedNames()).toEqual(['Maya Lin', 'Leo Park', 'Zoe Diaz'])
@@ -258,6 +262,7 @@ describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call',
     expect(saved.classes[0].toolSlots.roster).toEqual({
       viewMode: 'rows',
       absenteesOnly: true,
+      hidePoints: false,
       sort: 'status',
     })
 
@@ -275,35 +280,35 @@ describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call',
 
     await setupClassWithStudents(user, 'Period 2', ['Maya Lin', 'Leo Park', 'Zoe Diaz'])
 
-    // Launch Roll Call
+    // Launch Roll Call (always alphabetical A-Z: Leo Park -> Maya Lin -> Zoe Diaz)
     await user.click(screen.getByRole('button', { name: /roll call/i }))
     const dialog = screen.getByRole('dialog', { name: /roll call/i })
 
     expect(within(dialog).getByText('Student 1 of 3')).toBeInTheDocument()
     expect(within(dialog).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1')
-    expect(within(dialog).getByText('Maya Lin')).toBeInTheDocument()
+    expect(within(dialog).getByText('Leo Park')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /previous/i })).toBeDisabled()
 
-    // Space marks Present (autofocused) and advances to Leo Park
+    // Space marks Present (autofocused) and advances to Maya Lin
     await user.keyboard(' ')
     expect(within(dialog).getByText('Student 2 of 3')).toBeInTheDocument()
-    expect(within(dialog).getByText('Leo Park')).toBeInTheDocument()
+    expect(within(dialog).getByText('Maya Lin')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /previous/i })).toBeEnabled()
 
     // Award +1 Point inside Roll Call via shared Point pipeline
     await user.click(within(dialog).getByRole('button', { name: /\+1 point/i }))
     expect(within(dialog).getByText('1 pts')).toBeInTheDocument()
     expect(
-      within(screen.getByRole('region', { name: /point notifications/i })).getByText('+1 · Leo Park'),
+      within(screen.getByRole('region', { name: /point notifications/i })).getByText('+1 · Maya Lin'),
     ).toBeInTheDocument()
 
-    // Mark Leo Park Late, then step back with Previous and change to Absent
+    // Mark Maya Lin Late, then step back with Previous and change to Absent
     await user.click(within(dialog).getByRole('button', { name: /^late$/i }))
     expect(within(dialog).getByText('Student 3 of 3')).toBeInTheDocument()
     expect(within(dialog).getByText('Zoe Diaz')).toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: /previous/i }))
-    expect(within(dialog).getByText('Leo Park')).toBeInTheDocument()
+    expect(within(dialog).getByText('Maya Lin')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: /^absent$/i }))
 
     // Mark Zoe Diaz Late to finish Roll Call -> end summary
@@ -338,5 +343,65 @@ describe('<App /> — Roster & Attendance Tracking, Views, Filters & Roll Call',
     expect(within(absDialog).getByText(/roll call complete!/i)).toBeInTheDocument()
     expect(within(absDialog).getByText(/2\/3 Here · 1 Absent/i)).toBeInTheDocument()
     expect(within(absDialog).queryByText(/late/i)).not.toBeInTheDocument()
+  })
+
+  it('toggles Hide Points per Class, hides totals while keeping +1 buttons, hides Point sorts with A-Z fallback, and restores saved sort', async () => {
+    const user = userEvent.setup()
+    const firstRender = render(<App />)
+
+    await setupClassWithStudents(user, 'Class A', ['Leo Park', 'Zoe Diaz'])
+
+    // Award 1 pt to Zoe Diaz and sort by Most Points
+    await user.click(screen.getByRole('button', { name: /award \+1 point to zoe diaz/i }))
+    const sortSelect = screen.getByLabelText(/sort students/i) as HTMLSelectElement
+    await user.selectOptions(sortSelect, 'points')
+
+    const roster = screen.getByRole('region', { name: /^roster$/i })
+    const getDisplayedNames = () =>
+      Array.from(roster.querySelectorAll('[data-student-name]')).map((el) =>
+        el.getAttribute('data-student-name'),
+      )
+    expect(getDisplayedNames()).toEqual(['Zoe Diaz', 'Leo Park'])
+    expect(within(roster).getByText('1 pts')).toBeInTheDocument()
+
+    // Toggle Hide Points ON
+    const hidePointsSwitch = screen.getByRole('switch', { name: /hide points/i })
+    expect(hidePointsSwitch).not.toBeChecked()
+    await user.click(hidePointsSwitch)
+    expect(hidePointsSwitch).toBeChecked()
+
+    // Grid hides totals, keeps +1, hides Point sorts, and falls back to A-Z
+    expect(within(roster).queryByText(/\d+ pts/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /award \+1 point to zoe diaz/i })).toBeInTheDocument()
+    expect(within(sortSelect).queryByRole('option', { name: /most points/i })).not.toBeInTheDocument()
+    expect(within(sortSelect).queryByRole('option', { name: /least points/i })).not.toBeInTheDocument()
+    expect(sortSelect.value).toBe('name')
+    expect(getDisplayedNames()).toEqual(['Leo Park', 'Zoe Diaz'])
+
+    // Rows view + Manage Roster Rows hide totals while keeping +1 in Classroom mode
+    await user.click(screen.getByRole('button', { name: /rows view/i }))
+    expect(within(roster).queryByText(/\d+ pts/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /award \+1 point to leo park/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^manage roster$/i }))
+    expect(within(roster).queryByText(/\d+ pts/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^classroom$/i }))
+
+    // Roll Call hides totals and keeps +1 Point button
+    await user.click(screen.getByRole('button', { name: /roll call/i }))
+    const rollDialog = screen.getByRole('dialog', { name: /roll call/i })
+    expect(within(rollDialog).queryByText(/\d+ pts/i)).not.toBeInTheDocument()
+    await user.click(within(rollDialog).getByRole('button', { name: /\+1 point/i }))
+    expect(within(rollDialog).queryByText(/\d+ pts/i)).not.toBeInTheDocument()
+    await user.click(within(rollDialog).getByRole('button', { name: /close dialog/i }))
+
+    // Persists across remounts and turning Hide Points OFF restores saved Most Points sort
+    firstRender.unmount()
+    render(<App />)
+
+    expect(screen.getByRole('switch', { name: /hide points/i })).toBeChecked()
+    await user.click(screen.getByRole('switch', { name: /hide points/i }))
+    expect((screen.getByLabelText(/sort students/i) as HTMLSelectElement).value).toBe('points')
+    expect(within(screen.getByRole('region', { name: /^roster$/i })).getAllByText('1 pts')).toHaveLength(2)
   })
 })

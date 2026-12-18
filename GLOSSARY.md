@@ -17,7 +17,7 @@ The set of **Students** belonging to one **Class**.
 _Avoid_: List, enrollment
 
 **Student**:
-A member of a **Roster**: a name plus an optional avatar. Students never operate the app.
+A member of a **Roster**: a unique name within the **Class** plus an optional avatar. Students never operate the app.
 _Avoid_: Learner, pupil, user
 
 **Tool**:

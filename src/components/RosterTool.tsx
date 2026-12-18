@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Check,
+  ClipboardPaste,
   Clock,
   LayoutGrid,
   List,
@@ -30,6 +31,7 @@ import type {
   Student,
 } from '../model/types'
 import { DoodleAvatar } from './DoodleAvatar'
+import { PasteStudentsModal } from './PasteStudentsModal'
 import { RollCallDialog } from './RollCallDialog'
 import { StudentModal } from './StudentModal'
 
@@ -55,6 +57,7 @@ interface RosterToolProps {
   manageMode: boolean
   onChangeManageMode: (manage: boolean) => void
   onAddStudent: (name: string, avatar: AvatarId) => string | null
+  onAddStudents: (names: string[]) => void
   onUpdateStudent: (studentId: string, name: string, avatar: AvatarId) => string | null
   onDeleteStudent: (studentId: string) => void
   onAwardPoint: (studentId: string) => void
@@ -62,6 +65,39 @@ interface RosterToolProps {
   onSetAttendance: (studentId: string, status: AttendanceStatus) => void
   onMarkAllPresent: () => void
   onUpdateSlot: (patch: Partial<RosterToolSlot>) => void
+}
+
+function RosterSwitch({
+  id,
+  label,
+  checked,
+  onChange,
+}: {
+  id: string
+  label: string
+  checked: boolean
+  onChange: () => void
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-1.5"
+    >
+      <span className="text-sm font-bold">{label}</span>
+      <span className="relative inline-flex items-center">
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          onChange={onChange}
+          className="peer sr-only"
+        />
+        <span className="h-7 w-12 rounded-full border-2 border-[#111111] bg-white transition peer-checked:bg-[#111111]" />
+        <span className="pointer-events-none absolute left-1 h-4.5 w-4.5 rounded-full border-2 border-[#111111] bg-[#60A5FA] transition-transform peer-checked:translate-x-5" />
+      </span>
+    </label>
+  )
 }
 
 export function RosterModeToggle({
@@ -108,6 +144,7 @@ export function RosterTool({
   manageMode,
   onChangeManageMode,
   onAddStudent,
+  onAddStudents,
   onUpdateStudent,
   onDeleteStudent,
   onAwardPoint,
@@ -116,10 +153,13 @@ export function RosterTool({
   onMarkAllPresent,
   onUpdateSlot,
 }: RosterToolProps) {
-  const { viewMode, absenteesOnly, sort } = getRosterToolSlot(activeClass)
+  const { viewMode, absenteesOnly, hidePoints, sort } = getRosterToolSlot(activeClass)
+  const effectiveSort: RosterSortMode =
+    hidePoints && (sort === 'points' || sort === 'points-asc') ? 'name' : sort
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<FilterMode>('all')
   const [rollCallOpen, setRollCallOpen] = useState(false)
+  const [pasteModalOpen, setPasteModalOpen] = useState(false)
   const [modalState, setModalState] = useState<{
     open: boolean
     mode: 'add' | 'edit'
@@ -130,11 +170,14 @@ export function RosterTool({
     setSearch('')
     setFilter('all')
     setRollCallOpen(false)
+    setPasteModalOpen(false)
   }, [activeClass.id])
 
   useEffect(() => {
     if (manageMode) {
       setRollCallOpen(false)
+    } else {
+      setPasteModalOpen(false)
     }
   }, [manageMode])
 
@@ -155,10 +198,16 @@ export function RosterTool({
     })
     .slice()
     .sort((a, b) => {
-      if (sort === 'name') return a.name.localeCompare(b.name)
-      if (sort === 'points') {
+      if (effectiveSort === 'name') return a.name.localeCompare(b.name)
+      if (effectiveSort === 'points') {
         return (
           getStudentPoints(activeClass, b.id) - getStudentPoints(activeClass, a.id) ||
+          a.name.localeCompare(b.name)
+        )
+      }
+      if (effectiveSort === 'points-asc') {
+        return (
+          getStudentPoints(activeClass, a.id) - getStudentPoints(activeClass, b.id) ||
           a.name.localeCompare(b.name)
         )
       }
@@ -217,34 +266,39 @@ export function RosterTool({
 
           <div className="flex flex-wrap items-center gap-3">
             {manageMode ? (
-              <button
-                type="button"
-                onClick={() => setModalState({ open: true, mode: 'add', student: null })}
-                className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-              >
-                <Plus className="h-5 w-5" aria-hidden="true" />
-                Add Student
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPasteModalOpen(true)}
+                  className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-bold text-[#111111] shadow-[4px_4px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                >
+                  <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
+                  Paste Students
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalState({ open: true, mode: 'add', student: null })}
+                  className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-[#2563EB] px-5 text-sm font-bold text-white shadow-[4px_4px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                >
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                  Add Student
+                </button>
+              </>
             ) : (
               <>
-                <label
-                  htmlFor="roster-absentees-only"
-                  className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 py-1.5"
-                >
-                  <span className="text-sm font-bold">Absentees-only</span>
-                  <span className="relative inline-flex items-center">
-                    <input
-                      id="roster-absentees-only"
-                      type="checkbox"
-                      role="switch"
-                      checked={absenteesOnly}
-                      onChange={() => onUpdateSlot({ absenteesOnly: !absenteesOnly })}
-                      className="peer sr-only"
-                    />
-                    <span className="h-7 w-12 rounded-full border-2 border-[#111111] bg-white transition peer-checked:bg-[#111111]" />
-                    <span className="pointer-events-none absolute left-1 h-4.5 w-4.5 rounded-full border-2 border-[#111111] bg-[#60A5FA] transition-transform peer-checked:translate-x-5" />
-                  </span>
-                </label>
+                <RosterSwitch
+                  id="roster-absentees-only"
+                  label="Absentees-only"
+                  checked={absenteesOnly}
+                  onChange={() => onUpdateSlot({ absenteesOnly: !absenteesOnly })}
+                />
+
+                <RosterSwitch
+                  id="roster-hide-points"
+                  label="Hide Points"
+                  checked={hidePoints}
+                  onChange={() => onUpdateSlot({ hidePoints: !hidePoints })}
+                />
 
                 {(summary.absent > 0 || summary.late > 0) && (
                   <button
@@ -344,13 +398,18 @@ export function RosterTool({
             </label>
             <select
               id="roster-sort"
-              value={sort}
+              value={effectiveSort}
               onChange={(e) => onUpdateSlot({ sort: e.target.value as RosterSortMode })}
               className="min-h-11 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 text-xs font-bold shadow-[2px_2px_0_#111111]"
             >
               <option value="name">Sort: A–Z</option>
               <option value="status">Sort: Exceptions First</option>
-              <option value="points">Sort: Most Points</option>
+              {!hidePoints && (
+                <>
+                  <option value="points">Sort: Most Points</option>
+                  <option value="points-asc">Sort: Least Points</option>
+                </>
+              )}
             </select>
 
             <div
@@ -447,7 +506,11 @@ export function RosterTool({
                   data-student-name={student.name}
                   className={`flex flex-col overflow-hidden rounded-xl transition ${cardVisual}`}
                 >
-                  <div className="flex items-center justify-between gap-1 px-2.5 pt-2.5">
+                  <div
+                    className={`flex items-center gap-1 px-2.5 pt-2.5 ${
+                      !manageMode && hidePoints ? 'justify-end' : 'justify-between'
+                    }`}
+                  >
                     {manageMode ? (
                       <button
                         type="button"
@@ -462,9 +525,11 @@ export function RosterTool({
                       </button>
                     ) : (
                       <>
-                        <span className="rounded border-2 border-[#111111] bg-white px-2 py-0.5 font-mono-num text-sm font-extrabold">
-                          {points} pts
-                        </span>
+                        {!hidePoints && (
+                          <span className="rounded border-2 border-[#111111] bg-white px-2 py-0.5 font-mono-num text-sm font-extrabold">
+                            {points} pts
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => onAwardPoint(student.id)}
@@ -600,9 +665,11 @@ export function RosterTool({
 
                   {manageMode ? (
                     <div className="flex items-center gap-3">
-                      <span className="rounded border-2 border-[#111111] bg-[#F7F5EE] px-2.5 py-1 font-mono-num text-sm font-bold">
-                        {points} pts
-                      </span>
+                      {!hidePoints && (
+                        <span className="rounded border-2 border-[#111111] bg-[#F7F5EE] px-2.5 py-1 font-mono-num text-sm font-bold">
+                          {points} pts
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -667,9 +734,11 @@ export function RosterTool({
                         </button>
                       </div>
 
-                      <span className="rounded border-2 border-[#111111] bg-white px-2.5 py-1 font-mono-num text-sm font-extrabold">
-                        {points} pts
-                      </span>
+                      {!hidePoints && (
+                        <span className="rounded border-2 border-[#111111] bg-white px-2.5 py-1 font-mono-num text-sm font-extrabold">
+                          {points} pts
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => onAwardPoint(student.id)}
@@ -690,8 +759,9 @@ export function RosterTool({
       <RollCallDialog
         open={rollCallOpen}
         className={activeClass.name}
-        students={students}
+        students={students.slice().sort((a, b) => a.name.localeCompare(b.name))}
         absenteesOnly={absenteesOnly}
+        hidePoints={hidePoints}
         summary={summary}
         getPoints={(studentId) => getStudentPoints(activeClass, studentId)}
         onClose={() => setRollCallOpen(false)}
@@ -715,6 +785,13 @@ export function RosterTool({
               : null
         }
         onDelete={onDeleteStudent}
+      />
+
+      <PasteStudentsModal
+        open={pasteModalOpen}
+        existingStudents={students}
+        onClose={() => setPasteModalOpen(false)}
+        onAddStudents={onAddStudents}
       />
     </div>
   )
