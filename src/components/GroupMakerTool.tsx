@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeft,
   ArrowLeftRight,
   Bookmark,
   Check,
@@ -9,11 +10,14 @@ import {
   Edit3,
   FastForward,
   Lock,
+  Maximize2,
+  Minimize2,
   Minus,
   Plus,
   RotateCcw,
   Shuffle,
   SlidersHorizontal,
+  Star,
   Trophy,
   Unlock,
   UserX,
@@ -23,10 +27,12 @@ import {
 import { getLocalDateKey, getStudentStatus } from '../model/classroom'
 import { prefersReducedMotion } from '../model/dom'
 import {
+  GROUP_MAKER_MODES,
   GROUP_NAME_THEMES,
   TEAM_PALETTES,
   addKeepApartPair,
   adjustTeamScore,
+  clampSuspenseDuration,
   computeTeamLayout,
   dealTeams,
   deleteGroupPreset,
@@ -34,6 +40,7 @@ import {
   getActiveRulesCount,
   getEligibleAndSkipped,
   getGroupMakerToolSlot,
+  getGroupModeMeta,
   loadGroupPreset,
   moveStudentToTeam,
   removeKeepApartPair,
@@ -55,6 +62,7 @@ import type {
   GroupMakerToolSlot,
   GroupMode,
   GroupNameTheme,
+  GroupRevealModeId,
 } from '../model/types'
 import { DoodleAvatar } from './DoodleAvatar'
 import {
@@ -63,23 +71,92 @@ import {
   SavedPresetsDialog,
 } from './GroupMakerModals'
 import { NativeDialog } from './NativeDialog'
+import {
+  AnimationDurationControl,
+  GroupModeThumb,
+  GroupRevealPreview,
+  type GroupDealAnimationState,
+} from './groups/GroupModeShared'
 
 interface GroupMakerHeaderActionsProps {
   activeClass: Classroom
+  stageOpen: boolean
+  projectorFocus: boolean
+  isAnimating: boolean
+  canDeal: boolean
   onOpenSaved: () => void
   onOpenRules: () => void
+  onToggleProjectorFocus: () => void
+  onPrimaryAction: () => void
 }
 
 export function GroupMakerHeaderActions({
   activeClass,
+  stageOpen,
+  projectorFocus,
+  isAnimating,
+  canDeal,
   onOpenSaved,
   onOpenRules,
+  onToggleProjectorFocus,
+  onPrimaryAction,
 }: GroupMakerHeaderActionsProps) {
   const slot = getGroupMakerToolSlot(activeClass)
   const activeRulesCount = getActiveRulesCount(slot)
 
+  if (stageOpen && projectorFocus) {
+    return (
+      <>
+        <button
+          type="button"
+          disabled={!isAnimating && !canDeal}
+          onClick={onPrimaryAction}
+          className={`tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] px-3.5 text-sm font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40 ${
+            isAnimating
+              ? 'bg-[#111111] text-[#60A5FA]'
+              : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
+          }`}
+        >
+          {isAnimating ? (
+            <>
+              <FastForward className="h-4 w-4" aria-hidden="true" />
+              <span>Skip</span>
+            </>
+          ) : (
+            <>
+              <Shuffle className="h-4 w-4" aria-hidden="true" />
+              <span>Shuffle &amp; Deal</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleProjectorFocus}
+          aria-pressed={true}
+          className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#111111] px-3 text-sm font-bold text-[#60A5FA] shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+        >
+          <Minimize2 className="h-4 w-4" aria-hidden="true" />
+          <span>Exit Focus</span>
+        </button>
+      </>
+    )
+  }
+
   return (
     <>
+      {stageOpen && (
+        <button
+          type="button"
+          onClick={onToggleProjectorFocus}
+          aria-pressed={false}
+          className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+        >
+          <Maximize2 className="h-4 w-4" aria-hidden="true" />
+          <span>Projector Focus</span>
+        </button>
+      )}
+
       <button
         type="button"
         onClick={onOpenSaved}
@@ -114,18 +191,17 @@ export function GroupMakerHeaderActions({
 interface GroupMakerToolProps {
   activeClass: Classroom
   muted: boolean
+  projectorFocus?: boolean
   rulesOpen?: boolean
   savedOpen?: boolean
   onCloseRules?: () => void
   onCloseSaved?: () => void
+  onStageOpenChange?: (open: boolean) => void
+  onAnimatingChange?: (animating: boolean) => void
+  onCanDealChange?: (canDeal: boolean) => void
+  onRegisterPrimaryAction?: (action: (() => void) | null) => void
   onUpdateSlot: (updater: (slot: GroupMakerToolSlot) => GroupMakerToolSlot) => void
   onAwardTeamPoints: (teamName: string, studentIds: string[], amount: number) => void
-}
-
-interface DealAnimationState {
-  total: number
-  step: number
-  revealedIds: string[]
 }
 
 function runWithViewTransition(fn: () => void) {
@@ -142,10 +218,15 @@ function runWithViewTransition(fn: () => void) {
 export function GroupMakerTool({
   activeClass,
   muted,
+  projectorFocus = false,
   rulesOpen = false,
   savedOpen = false,
   onCloseRules = () => {},
   onCloseSaved = () => {},
+  onStageOpenChange,
+  onAnimatingChange,
+  onCanDealChange,
+  onRegisterPrimaryAction,
   onUpdateSlot,
   onAwardTeamPoints,
 }: GroupMakerToolProps) {
@@ -166,6 +247,8 @@ export function GroupMakerTool({
     [eligible.length, slot.mode, slot.teamCount, slot.teamSize],
   )
 
+  const [view, setView] = useState<'grid' | 'stage'>('grid')
+  const [activeMode, setActiveMode] = useState<GroupRevealModeId>(slot.defaultMode)
   const [groupStep, setGroupStep] = useState<number>(1)
   const [selectedSwapId, setSelectedSwapId] = useState<string | null>(null)
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null)
@@ -173,7 +256,7 @@ export function GroupMakerTool({
   const [crownTeamId, setCrownTeamId] = useState<string | null>(null)
   const [benchOpen, setBenchOpen] = useState(false)
   const [lastWinningTeamId, setLastWinningTeamId] = useState<string | null>(null)
-  const [dealAnim, setDealAnim] = useState<DealAnimationState | null>(null)
+  const [dealAnim, setDealAnim] = useState<GroupDealAnimationState | null>(null)
 
   const timersRef = useRef<number[]>([])
   const mutedRef = useRef(muted)
@@ -198,6 +281,13 @@ export function GroupMakerTool({
     setLastWinningTeamId(null)
   }, [activeClass.id, clearDealTimers])
 
+  useEffect(() => {
+    if (projectorFocus) {
+      setSelectedSwapId(null)
+      setEditingTeamId(null)
+    }
+  }, [projectorFocus])
+
   const studentById = useMemo(
     () => new Map(activeClass.students.map((s) => [s.id, s])),
     [activeClass.students],
@@ -218,10 +308,26 @@ export function GroupMakerTool({
   )
 
   const isAnimating = dealAnim !== null
+  const canDeal = eligible.length > 0
   const revealedSet = useMemo(
-    () => (dealAnim ? new Set(dealAnim.revealedIds) : null),
+    () =>
+      dealAnim && dealAnim.mode === 'card-deal'
+        ? new Set(dealAnim.revealedIds)
+        : null,
     [dealAnim],
   )
+
+  useEffect(() => {
+    onStageOpenChange?.(view === 'stage')
+  }, [view, onStageOpenChange])
+
+  useEffect(() => {
+    onAnimatingChange?.(isAnimating)
+  }, [isAnimating, onAnimatingChange])
+
+  useEffect(() => {
+    onCanDealChange?.(canDeal)
+  }, [canDeal, onCanDealChange])
 
   const crownTeam = crownTeamId
     ? slot.teams.find((t) => t.id === crownTeamId) ?? null
@@ -236,6 +342,24 @@ export function GroupMakerTool({
           s !== undefined && getStudentStatus(activeClass, s.id, todayKey) !== 'absent',
       )
   }, [activeClass, crownTeam, studentById, todayKey])
+
+  const openStage = (modeId: GroupRevealModeId) => {
+    clearDealTimers()
+    setDealAnim(null)
+    setSelectedSwapId(null)
+    setEditingTeamId(null)
+    setActiveMode(modeId)
+    setView('stage')
+  }
+
+  const backToGrid = () => {
+    if (isAnimating) return
+    clearDealTimers()
+    setDealAnim(null)
+    setSelectedSwapId(null)
+    setEditingTeamId(null)
+    setView('grid')
+  }
 
   const skipDealAnimation = useCallback(() => {
     clearDealTimers()
@@ -264,42 +388,80 @@ export function GroupMakerTool({
 
     const total = result.dealOrder.length
     const revealedSoFar = new Set(result.lockedKeptIds)
+    const callout =
+      slot.mode === 'bySize'
+        ? `GROUP YOURSELVES INTO ${slot.teamSize}!`
+        : `${result.teams.length} LIFEBOATS!`
+
     setDealAnim({
+      mode: activeMode,
+      phase: 'running',
       total,
       step: 0,
       revealedIds: Array.from(revealedSoFar),
+      lockedIds: result.lockedKeptIds,
+      callout,
     })
     playGroupSound('riffle', mutedRef.current)
 
-    const riffleMs = 180
-    const perCardMs = 120
+    // Scale choreography smoothly across Animation Duration (2s–10s).
+    const totalBudgetMs = slot.animationDurationSec * 1000
+    const celebrateBeatMs = activeMode === 'card-deal' ? 140 : 750
+    const leadInMs = activeMode === 'card-deal' ? 160 : 320
+    const activeWindowMs = Math.max(400, totalBudgetMs - leadInMs - celebrateBeatMs)
+    const perStepMs = activeWindowMs / Math.max(1, total)
+
     result.dealOrder.forEach((step, idx) => {
       const tid = window.setTimeout(() => {
         revealedSoFar.add(step.studentId)
         playGroupSound('deal', mutedRef.current, idx)
         const isLast = idx === total - 1
+        setDealAnim({
+          mode: activeMode,
+          phase: isLast ? 'celebrating' : 'running',
+          total,
+          step: idx + 1,
+          revealedIds: Array.from(revealedSoFar),
+          lockedIds: result.lockedKeptIds,
+          callout,
+        })
         if (isLast) {
-          setDealAnim({
-            total,
-            step: total,
-            revealedIds: Array.from(revealedSoFar),
-          })
+          playGroupSound('complete', mutedRef.current)
           const doneTid = window.setTimeout(() => {
             setDealAnim(null)
-            playGroupSound('complete', mutedRef.current)
-          }, 90)
+          }, celebrateBeatMs)
           timersRef.current.push(doneTid)
-        } else {
-          setDealAnim({
-            total,
-            step: idx + 1,
-            revealedIds: Array.from(revealedSoFar),
-          })
         }
-      }, riffleMs + idx * perCardMs)
+      }, Math.round(leadInMs + idx * perStepMs))
       timersRef.current.push(tid)
     })
-  }, [activeClass, clearDealTimers, eligible.length, onUpdateSlot, todayKey])
+  }, [
+    activeClass,
+    activeMode,
+    clearDealTimers,
+    eligible.length,
+    onUpdateSlot,
+    slot.animationDurationSec,
+    slot.mode,
+    slot.teamSize,
+    todayKey,
+  ])
+
+  useEffect(() => {
+    if (!onRegisterPrimaryAction) return
+    if (view !== 'stage') {
+      onRegisterPrimaryAction(null)
+      return
+    }
+    onRegisterPrimaryAction(isAnimating ? skipDealAnimation : triggerDeal)
+    return () => onRegisterPrimaryAction(null)
+  }, [
+    view,
+    isAnimating,
+    skipDealAnimation,
+    triggerDeal,
+    onRegisterPrimaryAction,
+  ])
 
   // Escape cancels an active click-to-swap selection when no <dialog> is open
   useEffect(() => {
@@ -411,564 +573,838 @@ export function GroupMakerTool({
           : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
 
   const stepperValue = slot.mode === 'byTeams' ? slot.teamCount : slot.teamSize
+  const modeMeta = getGroupModeMeta(activeMode)
+  const hideTeamsDuringPreview =
+    dealAnim !== null && dealAnim.mode !== 'card-deal'
 
   return (
     <div className="flex flex-col gap-5">
-      <section
-        aria-label="Deal Setup"
-        className="rounded-xl border-[3px] border-[#111111] bg-white p-4 shadow-[4px_4px_0_#111111]"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div
-              role="group"
-              aria-label="Grouping mode"
-              className="inline-flex rounded-md border-[3px] border-[#111111] bg-[#F7F5EE] p-1"
-            >
-              <button
-                type="button"
-                aria-pressed={slot.mode === 'byTeams'}
-                onClick={() => setMode('byTeams')}
-                className={`min-h-11 rounded px-3.5 text-sm font-bold ${
-                  slot.mode === 'byTeams'
-                    ? 'bg-[#111111] text-[#60A5FA]'
-                    : 'text-[#111111] hover:bg-white'
-                }`}
-              >
-                By # of Teams
-              </button>
-              <button
-                type="button"
-                aria-pressed={slot.mode === 'bySize'}
-                onClick={() => setMode('bySize')}
-                className={`min-h-11 rounded px-3.5 text-sm font-bold ${
-                  slot.mode === 'bySize'
-                    ? 'bg-[#111111] text-[#60A5FA]'
-                    : 'text-[#111111] hover:bg-white'
-                }`}
-              >
-                By Team Size
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-md border-[3px] border-[#111111] bg-[#F7F5EE] px-2 py-1">
-              <button
-                type="button"
-                onClick={() => adjustStepper(-1)}
-                disabled={stepperValue <= 2}
-                aria-label={
-                  slot.mode === 'byTeams'
-                    ? 'Decrease number of teams'
-                    : 'Decrease team size'
-                }
-                className="tactile-press flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-              >
-                <Minus className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <div className="min-w-[82px] text-center">
-                <div className="font-mono-num text-xl leading-none font-extrabold">
-                  {stepperValue}
-                </div>
-                <div className="text-[11px] font-bold tracking-wide text-neutral-600 uppercase">
-                  {slot.mode === 'byTeams' ? 'Teams' : 'Per Team'}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => adjustStepper(1)}
-                disabled={stepperValue >= 8}
-                aria-label={
-                  slot.mode === 'byTeams'
-                    ? 'Increase number of teams'
-                    : 'Increase team size'
-                }
-                className="tactile-press flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="gm-name-theme"
-                className="text-xs font-bold text-neutral-700 uppercase"
-              >
-                Names
-              </label>
-              <select
-                id="gm-name-theme"
-                value={slot.nameTheme}
-                onChange={(e) => handleThemeChange(e.target.value as GroupNameTheme)}
-                className="min-h-11 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 text-sm font-bold text-[#111111]"
-              >
-                {GROUP_NAME_THEMES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleRerollAll}
-                disabled={slot.teams.length === 0 || isAnimating}
-                className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-              >
-                <Dices className="h-4 w-4" aria-hidden="true" />
-                <span>Reroll All</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {isAnimating ? (
-              <button
-                type="button"
-                data-deal-trigger="true"
-                onClick={skipDealAnimation}
-                className="tactile-press inline-flex min-h-12 items-center gap-2 rounded-md border-[3px] border-[#111111] bg-[#111111] px-5 text-base font-bold text-[#60A5FA] shadow-[4px_4px_0_#2563EB] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-              >
-                <FastForward className="h-5 w-5" aria-hidden="true" />
-                <span>
-                  Dealing {dealAnim.step}/{dealAnim.total} · Skip
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-deal-trigger="true"
-                disabled={eligible.length === 0}
-                onClick={triggerDeal}
-                className="tactile-press inline-flex min-h-12 items-center gap-2.5 rounded-md border-[3px] border-[#111111] bg-[#2563EB] px-6 text-base font-bold text-white shadow-[4px_4px_0_#111111] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-              >
-                <Shuffle className="h-5 w-5" aria-hidden="true" />
-                <span>
-                  {activeLockedCount > 0
-                    ? `Re-Deal (Keep ${activeLockedCount} Locked)`
-                    : 'Shuffle & Deal'}
-                </span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t-2 border-dashed border-neutral-200 pt-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono-num text-sm font-bold text-[#111111]">
-              {layoutPreview.summary}
-            </span>
-            <button
-              type="button"
-              onClick={() => setBenchOpen(true)}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 px-3.5 py-1 text-xs font-bold transition-colors ${
-                absent.length > 0 || benched.length > 0
-                  ? 'bg-absent-hatch border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2]'
-                  : 'border-[#111111] bg-[#F7F5EE] text-[#111111] hover:bg-[#EFF6FF]'
-              }`}
-            >
-              <UserX className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                {absent.length} Absent
-                {benched.length > 0 ? ` · ${benched.length} Benched` : ''}
-                {' · Bench'}
+      {view === 'grid' ? (
+        <div className="mx-auto flex w-full max-w-[1220px] flex-col gap-5">
+          <div>
+            <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+              Choose a Group Maker Mode
+            </h2>
+            <p className="mt-1 text-sm font-medium text-neutral-700">
+              All 3 Modes share the same teams, group scores, locks, captains,
+              keep-apart pairs, saved presets, and rules for{' '}
+              <span className="font-bold text-[#111111]">
+                {activeClass.name}
               </span>
-            </button>
+              . Star a default Mode for this Class.
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold tracking-wide text-neutral-700 uppercase">
-              Group Tap:
-            </span>
-            <div
-              role="group"
-              aria-label="Group points per tap"
-              className="flex items-center gap-1"
-            >
-              {[1, 2, 3, 5].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={groupStep === n}
-                  onClick={() => setGroupStep(n)}
-                  className={`min-h-11 min-w-11 rounded border-2 border-[#111111] font-mono-num text-xs font-extrabold ${
-                    groupStep === n
-                      ? 'bg-[#111111] text-[#60A5FA]'
-                      : 'bg-[#F7F5EE] text-[#111111] hover:bg-white'
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {GROUP_MAKER_MODES.map((mode) => {
+              const isDefault = slot.defaultMode === mode.id
+              return (
+                <article
+                  key={mode.id}
+                  className={`flex flex-col justify-between rounded-2xl border-[3px] border-[#111111] bg-white p-5 shadow-[4px_4px_0_#111111] ${
+                    isDefault ? 'ring-4 ring-[#2563EB]' : ''
                   }`}
                 >
-                  +{n}
-                </button>
-              ))}
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className="rounded-md border-2 border-[#111111] px-2.5 py-0.5 font-mono-num text-xs font-extrabold text-white uppercase"
+                        style={{ backgroundColor: mode.accentHex }}
+                      >
+                        {mode.vibeTag}
+                      </span>
+                      <button
+                        type="button"
+                        aria-pressed={isDefault}
+                        aria-label={`Set ${mode.name} as default`}
+                        onClick={() => {
+                          onUpdateSlot((prev) => ({
+                            ...prev,
+                            defaultMode: mode.id,
+                          }))
+                          playGroupSound('tap', muted)
+                        }}
+                        className={`tactile-press inline-flex min-h-11 items-center gap-1 rounded-md border-2 border-[#111111] px-2.5 text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
+                          isDefault
+                            ? 'bg-[#111111] text-[#60A5FA]'
+                            : 'bg-[#F7F5EE] text-[#111111] hover:bg-[#EFF6FF]'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3.5 w-3.5 ${isDefault ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                        {isDefault ? 'Default' : 'Set Default'}
+                      </button>
+                    </div>
+
+                    <div className="my-4 rounded-xl border-2 border-[#111111] bg-[#F7F5EE] p-3">
+                      <GroupModeThumb mode={mode.id} />
+                    </div>
+
+                    <h3 className="text-2xl font-extrabold tracking-tight text-[#111111]">
+                      {mode.name}
+                    </h3>
+                    <p className="mt-1 text-sm font-medium text-neutral-600">
+                      {mode.tagline}
+                    </p>
+                  </div>
+
+                  <div className="mt-5">
+                    <button
+                      type="button"
+                      onClick={() => openStage(mode.id)}
+                      className="tactile-press inline-flex min-h-11 w-full items-center justify-center rounded-md border-2 border-[#111111] px-4 text-sm font-extrabold text-white shadow-[3px_3px_0_#111111] hover:opacity-95 active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                      style={{ backgroundColor: mode.accentHex }}
+                    >
+                      Open Stage
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={isAnimating}
+                onClick={backToGrid}
+                className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-50"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                All 3 Modes
+              </button>
+
+              <h2 className="text-xl font-extrabold tracking-tight text-[#111111] sm:text-2xl">
+                {modeMeta.name}
+              </h2>
+
+              <span
+                className="rounded border-2 border-[#111111] px-2.5 py-1 font-mono-num text-xs font-extrabold text-white uppercase"
+                style={{ backgroundColor: modeMeta.accentHex }}
+              >
+                {modeMeta.vibeTag}
+              </span>
             </div>
-            {hasAnyScore && (
+
+            {!projectorFocus && (
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateSlot(resetTeamScores)
-                  playGroupSound('undo', muted)
+                  onUpdateSlot((prev) => ({ ...prev, defaultMode: activeMode }))
+                  playGroupSound('tap', muted)
                 }}
-                className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#111111] bg-white px-3 text-xs font-bold text-[#111111] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                disabled={slot.defaultMode === activeMode}
+                className={`tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] px-3 text-xs font-extrabold shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none ${
+                  slot.defaultMode === activeMode
+                    ? 'bg-[#EFF6FF] text-[#2563EB]'
+                    : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
+                }`}
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reset Scores</span>
+                <Star
+                  className={`h-3.5 w-3.5 ${
+                    slot.defaultMode === activeMode ? 'fill-current' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                {slot.defaultMode === activeMode
+                  ? 'Default Mode for Class'
+                  : 'Set Default'}
               </button>
             )}
           </div>
-        </div>
-      </section>
 
-      {!isAnimating && selectedStudent && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-[3px] border-[#2563EB] bg-[#EFF6FF] px-4 py-2.5 text-sm font-bold text-[#111111] shadow-[4px_4px_0_#111111]">
-          <span className="flex items-center gap-2">
-            <ArrowLeftRight className="h-4 w-4 text-[#2563EB]" aria-hidden="true" />
-            <span>
-              Picked up <strong className="text-[#2563EB]">{selectedStudent.name}</strong> —
-              click another Student to swap, or click &ldquo;Move here&rdquo; on any team.
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedSwapId(null)}
-            className="inline-flex min-h-11 items-center gap-1 rounded border-2 border-[#111111] bg-white px-3 text-xs font-bold"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {slot.teams.length === 0 ? (
-        <section
-          aria-label="Teams Grid"
-          className="flex flex-col items-center justify-center rounded-xl border-[3px] border-[#111111] bg-white p-10 text-center shadow-[4px_4px_0_#111111]"
-        >
-          <div className="flex h-14 w-14 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
-            <Users className="h-7 w-7" aria-hidden="true" />
-          </div>
-          {activeClass.students.length === 0 ? (
-            <>
-              <h2 className="mt-4 text-2xl font-bold">No Students in this Class yet</h2>
-              <p className="mt-1 text-sm text-neutral-600">
-                Add Students in Roster &amp; Attendance to deal them into teams.
-              </p>
-            </>
-          ) : eligible.length === 0 ? (
-            <>
-              <h2 className="mt-4 text-2xl font-bold">All Students are marked Absent</h2>
-              <p className="mt-1 text-sm text-neutral-600">
-                Mark at least one Student Present or Late in Roster &amp; Attendance to deal teams.
-              </p>
-            </>
-          ) : (
-            <>
-              <h2 className="mt-4 text-2xl font-bold">
-                Ready to deal {layoutPreview.count} {layoutPreview.count === 1 ? 'team' : 'teams'}
-              </h2>
-              <p className="mt-1 text-sm text-neutral-600">
-                Click <strong>Shuffle &amp; Deal</strong> to deal Students round-robin.
-              </p>
-            </>
-          )}
-        </section>
-      ) : (
-        <section aria-label="Teams Grid" className={`grid gap-5 ${gridColsClass}`}>
-          {slot.teams.map((team) => {
-            const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
-            const isCrowned = lastWinningTeamId === team.id
-            const isLeader = hasAnyScore && team.score === maxGroupScore
-            const isEditing = editingTeamId === team.id
-            const canMoveHere =
-              selectedSwapId !== null && !team.memberIds.includes(selectedSwapId)
-
-            return (
-              <article
-                key={team.id}
-                className={`flex flex-col rounded-xl border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111] ${
-                  isCrowned
-                    ? 'ring-4 ring-[#16A34A] ring-offset-2'
-                    : isLeader
-                      ? 'ring-3 ring-[#2563EB] ring-offset-2'
-                      : ''
-                }`}
-              >
-                <div
-                  className="flex flex-col gap-2.5 rounded-t-[9px] border-b-[3px] border-[#111111] px-4 py-3.5"
-                  style={{ backgroundColor: palette.bg, color: palette.ink }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    {isEditing ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          commitRename(team.id)
-                        }}
-                        className="flex flex-1 items-center gap-1.5"
-                      >
-                        <label htmlFor={`gm-rename-${team.id}`} className="sr-only">
-                          Team name
-                        </label>
-                        <input
-                          id={`gm-rename-${team.id}`}
-                          type="text"
-                          value={editDraft}
-                          onChange={(e) => setEditDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              setEditingTeamId(null)
-                            }
-                          }}
-                          autoFocus
-                          className="min-h-11 w-full rounded border-2 border-[#111111] bg-white px-2.5 text-lg font-bold text-[#111111]"
-                        />
-                        <button
-                          type="submit"
-                          aria-label="Save team name"
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] bg-[#16A34A] text-white"
-                        >
-                          <Check className="h-5 w-5" aria-hidden="true" />
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 font-mono-num text-xs font-bold uppercase opacity-90">
-                          <span>
-                            {team.memberIds.length}{' '}
-                            {team.memberIds.length === 1 ? 'Student' : 'Students'}
-                          </span>
-                          {isLeader && (
-                            <span className="rounded border border-[#111111] bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-[#111111]">
-                              LEAD
-                            </span>
-                          )}
-                        </div>
-                        <h2 className="truncate text-2xl font-bold tracking-tight">
-                          {team.name}
-                        </h2>
-                      </div>
-                    )}
-
-                    {!isEditing && (
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => startRename(team.id, team.name)}
-                          aria-label={`Rename ${team.name}`}
-                          className="flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white text-[#111111] hover:bg-[#EFF6FF]"
-                        >
-                          <Edit3 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onUpdateSlot((prev) => rerollSingleTeamName(prev, team.id))
-                            playGroupSound('reroll', muted)
-                          }}
-                          aria-label={`Reroll name for ${team.name}`}
-                          className="flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white text-[#111111] hover:bg-[#EFF6FF]"
-                        >
-                          <Dices className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
+          {!projectorFocus && (
+            <section
+              aria-label="Deal Setup"
+              className="rounded-xl border-[3px] border-[#111111] bg-white p-4 shadow-[4px_4px_0_#111111]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div
+                    role="group"
+                    aria-label="Grouping mode"
+                    className="inline-flex rounded-md border-[3px] border-[#111111] bg-[#F7F5EE] p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={slot.mode === 'byTeams'}
+                      onClick={() => setMode('byTeams')}
+                      className={`min-h-11 rounded px-3.5 text-sm font-bold ${
+                        slot.mode === 'byTeams'
+                          ? 'bg-[#111111] text-[#60A5FA]'
+                          : 'text-[#111111] hover:bg-white'
+                      }`}
+                    >
+                      By # of Teams
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={slot.mode === 'bySize'}
+                      onClick={() => setMode('bySize')}
+                      className={`min-h-11 rounded px-3.5 text-sm font-bold ${
+                        slot.mode === 'bySize'
+                          ? 'bg-[#111111] text-[#60A5FA]'
+                          : 'text-[#111111] hover:bg-white'
+                      }`}
+                    >
+                      By Team Size
+                    </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-lg border-2 border-[#111111] bg-white px-2.5 py-1.5 text-[#111111]">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="font-mono-num text-2xl leading-none font-extrabold">
-                        {team.score}
-                      </span>
-                      <span className="text-xs font-bold text-neutral-600 uppercase">
-                        {team.score === 1 ? 'group pt' : 'group pts'}
-                      </span>
+                  <div className="flex items-center gap-2 rounded-md border-[3px] border-[#111111] bg-[#F7F5EE] px-2 py-1">
+                    <button
+                      type="button"
+                      onClick={() => adjustStepper(-1)}
+                      disabled={stepperValue <= 2}
+                      aria-label={
+                        slot.mode === 'byTeams'
+                          ? 'Decrease number of teams'
+                          : 'Decrease team size'
+                      }
+                      className="tactile-press flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+                    >
+                      <Minus className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <div className="min-w-[82px] text-center">
+                      <div className="font-mono-num text-xl leading-none font-extrabold">
+                        {stepperValue}
+                      </div>
+                      <div className="text-[11px] font-bold tracking-wide text-neutral-600 uppercase">
+                        {slot.mode === 'byTeams' ? 'Teams' : 'Per Team'}
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => adjustStepper(1)}
+                      disabled={stepperValue >= 8}
+                      aria-label={
+                        slot.mode === 'byTeams'
+                          ? 'Increase number of teams'
+                          : 'Increase team size'
+                      }
+                      className="tactile-press flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white shadow-[2px_2px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {team.score > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onUpdateSlot((prev) => adjustTeamScore(prev, team.id, -1))
-                            playGroupSound('undo', muted)
-                          }}
-                          aria-label={`Subtract 1 group point from ${team.name}`}
-                          className="flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-[#F7F5EE] font-mono-num text-xs font-extrabold text-[#111111] hover:bg-[#FEF2F2]"
-                        >
-                          -1
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={isAnimating}
-                        onClick={() => {
-                          onUpdateSlot((prev) => adjustTeamScore(prev, team.id, groupStep))
-                          playGroupSound('groupScore', muted)
-                        }}
-                        aria-label={`Add +${groupStep} group points to ${team.name}`}
-                        className="tactile-press inline-flex h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#2563EB] px-3 font-mono-num text-sm font-extrabold text-white shadow-[2px_2px_0_#111111] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-                      >
-                        +{groupStep}
-                      </button>
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="gm-name-theme"
+                      className="text-xs font-bold text-neutral-700 uppercase"
+                    >
+                      Names
+                    </label>
+                    <select
+                      id="gm-name-theme"
+                      value={slot.nameTheme}
+                      onChange={(e) =>
+                        handleThemeChange(e.target.value as GroupNameTheme)
+                      }
+                      className="min-h-11 rounded-md border-2 border-[#111111] bg-[#F7F5EE] px-3 text-sm font-bold text-[#111111]"
+                    >
+                      {GROUP_NAME_THEMES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleRerollAll}
+                      disabled={slot.teams.length === 0 || isAnimating}
+                      className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-bold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+                    >
+                      <Dices className="h-4 w-4" aria-hidden="true" />
+                      <span>Reroll All</span>
+                    </button>
                   </div>
                 </div>
 
-                <ul className="flex flex-1 flex-col gap-2.5 p-3.5">
-                  {team.memberIds.map((sid) => {
-                    const student = studentById.get(sid)
-                    if (!student) return null
-                    const isRevealed = !revealedSet || revealedSet.has(sid)
-                    const isSelected = selectedSwapId === sid
-                    const isLocked = slot.lockedByTeam[sid] === team.id
-                    const isCaptain = slot.pickCaptains && team.captainId === sid
-                    const status = getStudentStatus(activeClass, sid, todayKey)
-                    const isAbsent = status === 'absent'
+                <div className="flex flex-wrap items-center gap-3">
+                  {isAnimating ? (
+                    <button
+                      type="button"
+                      data-deal-trigger="true"
+                      onClick={skipDealAnimation}
+                      className="tactile-press inline-flex min-h-12 items-center gap-2 rounded-md border-[3px] border-[#111111] bg-[#111111] px-5 text-base font-bold text-[#60A5FA] shadow-[4px_4px_0_#2563EB] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+                    >
+                      <FastForward className="h-5 w-5" aria-hidden="true" />
+                      <span>
+                        Dealing {dealAnim.step}/{dealAnim.total} · Skip
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-deal-trigger="true"
+                      disabled={eligible.length === 0}
+                      onClick={triggerDeal}
+                      className="tactile-press inline-flex min-h-12 items-center gap-2.5 rounded-md border-[3px] border-[#111111] bg-[#2563EB] px-6 text-base font-bold text-white shadow-[4px_4px_0_#111111] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+                    >
+                      <Shuffle className="h-5 w-5" aria-hidden="true" />
+                      <span>
+                        {activeLockedCount > 0
+                          ? `Re-Deal (Keep ${activeLockedCount} Locked)`
+                          : modeMeta.ctaLabel}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
 
-                    if (!isRevealed) {
-                      return (
-                        <li
-                          key={sid}
-                          className="flex h-[62px] items-center justify-center rounded-lg border-2 border-dashed border-neutral-300 bg-[#F7F5EE] font-mono-num text-xs font-bold text-neutral-500"
-                        >
-                          Dealing card…
-                        </li>
-                      )
-                    }
+              <div className="mt-3 grid grid-cols-1 gap-4 border-t-2 border-dashed border-neutral-200 pt-3 text-xs lg:grid-cols-[minmax(300px,420px)_1fr] lg:items-center">
+                <AnimationDurationControl
+                  seconds={slot.animationDurationSec}
+                  onChange={(nextSec) => {
+                    onUpdateSlot((prev) => ({
+                      ...prev,
+                      animationDurationSec: clampSuspenseDuration(nextSec),
+                    }))
+                    playGroupSound('tap', muted)
+                  }}
+                />
 
-                    return (
-                      <li
-                        key={sid}
-                        data-student-id={sid}
-                        data-student-absent={isAbsent ? 'true' : 'false'}
-                        className={`animate-card-land flex items-center gap-2 rounded-lg border-2 border-[#111111] pr-2 ${
-                          isAbsent
-                            ? 'bg-absent-hatch border-dashed border-[#DC2626] opacity-65'
-                            : isSelected
-                              ? 'bg-[#EFF6FF] shadow-[4px_4px_0_#2563EB] ring-2 ring-[#2563EB]'
-                              : isLocked
-                                ? 'bg-[#F7F5EE] shadow-[3px_3px_0_#111111]'
-                                : 'bg-white shadow-[3px_3px_0_#111111]'
-                        }`}
-                      >
+                <div className="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono-num text-sm font-bold text-[#111111]">
+                      {layoutPreview.summary}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBenchOpen(true)}
+                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border-2 px-3.5 py-1 text-xs font-bold transition-colors ${
+                        absent.length > 0 || benched.length > 0
+                          ? 'bg-absent-hatch border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2]'
+                          : 'border-[#111111] bg-[#F7F5EE] text-[#111111] hover:bg-[#EFF6FF]'
+                      }`}
+                    >
+                      <UserX className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {absent.length} Absent
+                        {benched.length > 0 ? ` · ${benched.length} Benched` : ''}
+                        {' · Bench'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold tracking-wide text-neutral-700 uppercase">
+                      Group Tap:
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Group points per tap"
+                      className="flex items-center gap-1"
+                    >
+                      {[1, 2, 3, 5].map((n) => (
                         <button
+                          key={n}
                           type="button"
-                          onClick={() => handleStudentClick(sid)}
-                          aria-pressed={isSelected}
-                          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-l-md px-3 py-2 text-left"
+                          aria-pressed={groupStep === n}
+                          onClick={() => setGroupStep(n)}
+                          className={`min-h-11 min-w-11 rounded border-2 border-[#111111] font-mono-num text-xs font-extrabold ${
+                            groupStep === n
+                              ? 'bg-[#111111] text-[#60A5FA]'
+                              : 'bg-[#F7F5EE] text-[#111111] hover:bg-white'
+                          }`}
                         >
-                          <DoodleAvatar
-                            avatar={student.avatar}
-                            size={42}
-                            className="shrink-0 rounded-full border-2 border-[#111111]"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div
-                              className={`truncate text-lg leading-tight font-bold sm:text-xl ${
-                                isAbsent ? 'line-through text-neutral-600' : ''
-                              }`}
+                          +{n}
+                        </button>
+                      ))}
+                    </div>
+                    {hasAnyScore && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateSlot(resetTeamScores)
+                          playGroupSound('undo', muted)
+                        }}
+                        className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded border-2 border-[#111111] bg-white px-3 text-xs font-bold text-[#111111] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Reset Scores</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {!projectorFocus && !isAnimating && selectedStudent && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-[3px] border-[#2563EB] bg-[#EFF6FF] px-4 py-2.5 text-sm font-bold text-[#111111] shadow-[4px_4px_0_#111111]">
+              <span className="flex items-center gap-2">
+                <ArrowLeftRight
+                  className="h-4 w-4 text-[#2563EB]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Picked up{' '}
+                  <strong className="text-[#2563EB]">
+                    {selectedStudent.name}
+                  </strong>{' '}
+                  — click another Student to swap, or click &ldquo;Move
+                  here&rdquo; on any team.
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedSwapId(null)}
+                className="inline-flex min-h-11 items-center gap-1 rounded border-2 border-[#111111] bg-white px-3 text-xs font-bold"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {dealAnim && (
+            <GroupRevealPreview
+              anim={dealAnim}
+              teams={slot.teams}
+              eligible={eligible}
+              studentById={studentById}
+              durationSec={slot.animationDurationSec}
+              projectorFocus={projectorFocus}
+              onSkip={skipDealAnimation}
+            />
+          )}
+
+          {!hideTeamsDuringPreview &&
+            (slot.teams.length === 0 ? (
+              <section
+                aria-label="Teams Grid"
+                className="flex flex-col items-center justify-center rounded-xl border-[3px] border-[#111111] bg-white p-10 text-center shadow-[4px_4px_0_#111111]"
+              >
+                <div className="flex h-14 w-14 items-center justify-center rounded-md border-2 border-[#111111] bg-[#EFF6FF] text-[#2563EB]">
+                  <Users className="h-7 w-7" aria-hidden="true" />
+                </div>
+                {activeClass.students.length === 0 ? (
+                  <>
+                    <h2 className="mt-4 text-2xl font-bold">
+                      No Students in this Class yet
+                    </h2>
+                    <p className="mt-1 text-sm text-neutral-600">
+                      Add Students in Roster &amp; Attendance to deal them into
+                      teams.
+                    </p>
+                  </>
+                ) : eligible.length === 0 ? (
+                  <>
+                    <h2 className="mt-4 text-2xl font-bold">
+                      All Students are marked Absent
+                    </h2>
+                    <p className="mt-1 text-sm text-neutral-600">
+                      Mark at least one Student Present or Late in Roster &amp;
+                      Attendance to deal teams.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="mt-4 text-2xl font-bold">
+                      Ready to deal {layoutPreview.count}{' '}
+                      {layoutPreview.count === 1 ? 'team' : 'teams'}
+                    </h2>
+                    <p className="mt-1 text-sm text-neutral-600">
+                      Click <strong>{modeMeta.ctaLabel}</strong> to deal
+                      Students into teams.
+                    </p>
+                  </>
+                )}
+              </section>
+            ) : (
+              <section
+                aria-label="Teams Grid"
+                className={`grid gap-5 ${gridColsClass}`}
+              >
+                {slot.teams.map((team) => {
+                  const palette =
+                    TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
+                  const isCrowned = lastWinningTeamId === team.id
+                  const isLeader = hasAnyScore && team.score === maxGroupScore
+                  const isEditing = !projectorFocus && editingTeamId === team.id
+                  const canMoveHere =
+                    !projectorFocus &&
+                    selectedSwapId !== null &&
+                    !team.memberIds.includes(selectedSwapId)
+
+                  return (
+                    <article
+                      key={team.id}
+                      className={`flex flex-col rounded-xl border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111] ${
+                        isCrowned
+                          ? 'ring-4 ring-[#16A34A] ring-offset-2'
+                          : isLeader
+                            ? 'ring-3 ring-[#2563EB] ring-offset-2'
+                            : ''
+                      }`}
+                    >
+                      <div
+                        className="flex flex-col gap-2.5 rounded-t-[9px] border-b-[3px] border-[#111111] px-4 py-3.5"
+                        style={{
+                          backgroundColor: palette.bg,
+                          color: palette.ink,
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          {isEditing ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                commitRename(team.id)
+                              }}
+                              className="flex flex-1 items-center gap-1.5"
                             >
-                              {student.name}
-                            </div>
-                            {(isCaptain || status === 'late' || isAbsent) && (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                                {isCaptain && (
-                                  <span className="inline-flex items-center gap-1 rounded border border-[#111111] bg-[#2563EB] px-1.5 py-0.5 text-[10px] font-bold text-white uppercase">
-                                    <Crown className="h-3 w-3" aria-hidden="true" />
-                                    Captain
-                                  </span>
-                                )}
-                                {status === 'late' && (
-                                  <span className="inline-flex items-center gap-1 rounded border border-[#C2410C] bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] uppercase">
-                                    <Clock className="h-3 w-3" aria-hidden="true" />
-                                    Late
-                                  </span>
-                                )}
-                                {isAbsent && (
-                                  <span className="inline-flex items-center gap-1 rounded border border-[#DC2626] bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#DC2626] uppercase">
-                                    <X className="h-3 w-3" aria-hidden="true" />
-                                    Absent
+                              <label
+                                htmlFor={`gm-rename-${team.id}`}
+                                className="sr-only"
+                              >
+                                Team name
+                              </label>
+                              <input
+                                id={`gm-rename-${team.id}`}
+                                type="text"
+                                value={editDraft}
+                                onChange={(e) => setEditDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingTeamId(null)
+                                  }
+                                }}
+                                autoFocus
+                                className="min-h-11 w-full rounded border-2 border-[#111111] bg-white px-2.5 text-lg font-bold text-[#111111]"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="Save team name"
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] bg-[#16A34A] text-white"
+                              >
+                                <Check
+                                  className="h-5 w-5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </form>
+                          ) : (
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 font-mono-num text-xs font-bold uppercase opacity-90">
+                                <span>
+                                  {team.memberIds.length}{' '}
+                                  {team.memberIds.length === 1
+                                    ? 'Student'
+                                    : 'Students'}
+                                </span>
+                                {isLeader && (
+                                  <span className="rounded border border-[#111111] bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-[#111111]">
+                                    LEAD
                                   </span>
                                 )}
                               </div>
-                            )}
-                          </div>
-                        </button>
+                              <h2
+                                className={`truncate font-bold tracking-tight ${
+                                  projectorFocus ? 'text-3xl' : 'text-2xl'
+                                }`}
+                              >
+                                {team.name}
+                              </h2>
+                            </div>
+                          )}
 
-                        <div className="flex shrink-0 items-center gap-1">
-                          {slot.pickCaptains && !isCaptain && (
+                          {!projectorFocus && !isEditing && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => startRename(team.id, team.name)}
+                                aria-label={`Rename ${team.name}`}
+                                className="flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white text-[#111111] hover:bg-[#EFF6FF]"
+                              >
+                                <Edit3
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateSlot((prev) =>
+                                    rerollSingleTeamName(prev, team.id),
+                                  )
+                                  playGroupSound('reroll', muted)
+                                }}
+                                aria-label={`Reroll name for ${team.name}`}
+                                className="flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-white text-[#111111] hover:bg-[#EFF6FF]"
+                              >
+                                <Dices
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 rounded-lg border-2 border-[#111111] bg-white px-2.5 py-1.5 text-[#111111]">
+                          <div className="flex items-baseline gap-1.5">
+                            <span
+                              className={`font-mono-num leading-none font-extrabold ${
+                                projectorFocus ? 'text-3xl' : 'text-2xl'
+                              }`}
+                            >
+                              {team.score}
+                            </span>
+                            <span className="text-xs font-bold text-neutral-600 uppercase">
+                              {team.score === 1 ? 'group pt' : 'group pts'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {team.score > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateSlot((prev) =>
+                                    adjustTeamScore(prev, team.id, -1),
+                                  )
+                                  playGroupSound('undo', muted)
+                                }}
+                                aria-label={`Subtract 1 group point from ${team.name}`}
+                                className="flex h-11 w-11 items-center justify-center rounded border-2 border-[#111111] bg-[#F7F5EE] font-mono-num text-xs font-extrabold text-[#111111] hover:bg-[#FEF2F2]"
+                              >
+                                -1
+                              </button>
+                            )}
                             <button
                               type="button"
+                              disabled={isAnimating}
                               onClick={() => {
                                 onUpdateSlot((prev) =>
-                                  setTeamCaptain(prev, team.id, sid),
+                                  adjustTeamScore(prev, team.id, groupStep),
                                 )
-                                playGroupSound('tap', muted)
+                                playGroupSound('groupScore', muted)
                               }}
-                              aria-label={`Make ${student.name} captain`}
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] bg-white text-neutral-600 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                              aria-label={`Add +${groupStep} group points to ${team.name}`}
+                              className="tactile-press inline-flex h-11 min-w-11 items-center justify-center rounded-md border-2 border-[#111111] bg-[#2563EB] px-3 font-mono-num text-sm font-extrabold text-white shadow-[2px_2px_0_#111111] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
                             >
-                              <Crown className="h-4 w-4" aria-hidden="true" />
+                              +{groupStep}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleToggleLock(sid, team.id)}
-                            aria-pressed={isLocked}
-                            aria-label={
-                              isLocked
-                                ? `Unlock ${student.name}`
-                                : `Lock ${student.name} to ${team.name}`
-                            }
-                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] ${
-                              isLocked
-                                ? 'bg-[#111111] text-[#60A5FA]'
-                                : 'bg-white text-neutral-600 hover:bg-[#F7F5EE]'
-                            }`}
-                          >
-                            {isLocked ? (
-                              <Lock className="h-4 w-4" aria-hidden="true" />
-                            ) : (
-                              <Unlock className="h-4 w-4" aria-hidden="true" />
-                            )}
-                          </button>
+                          </div>
                         </div>
-                      </li>
-                    )
-                  })}
+                      </div>
 
-                  {canMoveHere && (
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveToTeam(team.id)}
-                        className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[#2563EB] bg-[#EFF6FF] px-3 py-2 text-sm font-bold text-[#2563EB] hover:bg-[#DBEAFE]"
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>Move here</span>
-                      </button>
-                    </li>
-                  )}
-                </ul>
+                      <ul className="flex flex-1 flex-col gap-2.5 p-3.5">
+                        {team.memberIds.map((sid) => {
+                          const student = studentById.get(sid)
+                          if (!student) return null
+                          const isRevealed = !revealedSet || revealedSet.has(sid)
+                          const isSelected =
+                            !projectorFocus && selectedSwapId === sid
+                          const isLocked = slot.lockedByTeam[sid] === team.id
+                          const isCaptain =
+                            slot.pickCaptains && team.captainId === sid
+                          const status = getStudentStatus(
+                            activeClass,
+                            sid,
+                            todayKey,
+                          )
+                          const isAbsent = status === 'absent'
 
-                <div className="rounded-b-[9px] border-t-[3px] border-[#111111] bg-[#F7F5EE] p-3">
-                  <button
-                    type="button"
-                    disabled={isAnimating}
-                    onClick={() => setCrownTeamId(team.id)}
-                    className={`tactile-press flex min-h-12 w-full items-center justify-center gap-2 rounded-md border-2 border-[#111111] px-4 text-sm font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40 ${
-                      isCrowned
-                        ? 'bg-[#16A34A] text-white'
-                        : isLeader
-                          ? 'bg-[#111111] text-[#60A5FA] hover:bg-neutral-800'
-                          : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
-                    }`}
-                  >
-                    <Trophy className="h-4 w-4" aria-hidden="true" />
-                    <span>Crown Final Winner</span>
-                  </button>
-                </div>
-              </article>
-            )
-          })}
-        </section>
+                          if (!isRevealed) {
+                            return (
+                              <li
+                                key={sid}
+                                className="flex h-[62px] items-center justify-center rounded-lg border-2 border-dashed border-neutral-300 bg-[#F7F5EE] font-mono-num text-xs font-bold text-neutral-500"
+                              >
+                                Dealing card…
+                              </li>
+                            )
+                          }
+
+                          const studentBody = (
+                            <>
+                              <DoodleAvatar
+                                avatar={student.avatar}
+                                size={projectorFocus ? 48 : 42}
+                                className="shrink-0 rounded-full border-2 border-[#111111]"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={`truncate leading-tight font-bold ${
+                                    projectorFocus
+                                      ? 'text-2xl'
+                                      : 'text-lg sm:text-xl'
+                                  } ${
+                                    isAbsent
+                                      ? 'line-through text-neutral-600'
+                                      : ''
+                                  }`}
+                                >
+                                  {student.name}
+                                </div>
+                                {(isCaptain ||
+                                  status === 'late' ||
+                                  isAbsent) && (
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    {isCaptain && (
+                                      <span className="inline-flex items-center gap-1 rounded border border-[#111111] bg-[#2563EB] px-1.5 py-0.5 text-[10px] font-bold text-white uppercase">
+                                        <Crown
+                                          className="h-3 w-3"
+                                          aria-hidden="true"
+                                        />
+                                        Captain
+                                      </span>
+                                    )}
+                                    {status === 'late' && (
+                                      <span className="inline-flex items-center gap-1 rounded border border-[#C2410C] bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-bold text-[#C2410C] uppercase">
+                                        <Clock
+                                          className="h-3 w-3"
+                                          aria-hidden="true"
+                                        />
+                                        Late
+                                      </span>
+                                    )}
+                                    {isAbsent && (
+                                      <span className="inline-flex items-center gap-1 rounded border border-[#DC2626] bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#DC2626] uppercase">
+                                        <X
+                                          className="h-3 w-3"
+                                          aria-hidden="true"
+                                        />
+                                        Absent
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          )
+
+                          return (
+                            <li
+                              key={sid}
+                              data-student-id={sid}
+                              data-student-absent={isAbsent ? 'true' : 'false'}
+                              className={`animate-card-land flex items-center gap-2 rounded-lg border-2 border-[#111111] pr-2 ${
+                                isAbsent
+                                  ? 'bg-absent-hatch border-dashed border-[#DC2626] opacity-65'
+                                  : isSelected
+                                    ? 'bg-[#EFF6FF] shadow-[4px_4px_0_#2563EB] ring-2 ring-[#2563EB]'
+                                    : isLocked
+                                      ? 'bg-[#F7F5EE] shadow-[3px_3px_0_#111111]'
+                                      : 'bg-white shadow-[3px_3px_0_#111111]'
+                              }`}
+                            >
+                              {projectorFocus ? (
+                                <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left">
+                                  {studentBody}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleStudentClick(sid)}
+                                  aria-pressed={isSelected}
+                                  className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-l-md px-3 py-2 text-left"
+                                >
+                                  {studentBody}
+                                </button>
+                              )}
+
+                              {!projectorFocus && (
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {slot.pickCaptains && !isCaptain && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUpdateSlot((prev) =>
+                                          setTeamCaptain(prev, team.id, sid),
+                                        )
+                                        playGroupSound('tap', muted)
+                                      }}
+                                      aria-label={`Make ${student.name} captain`}
+                                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] bg-white text-neutral-600 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                                    >
+                                      <Crown
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleLock(sid, team.id)
+                                    }
+                                    aria-pressed={isLocked}
+                                    aria-label={
+                                      isLocked
+                                        ? `Unlock ${student.name}`
+                                        : `Lock ${student.name} to ${team.name}`
+                                    }
+                                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] ${
+                                      isLocked
+                                        ? 'bg-[#111111] text-[#60A5FA]'
+                                        : 'bg-white text-neutral-600 hover:bg-[#F7F5EE]'
+                                    }`}
+                                  >
+                                    {isLocked ? (
+                                      <Lock
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <Unlock
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+                            </li>
+                          )
+                        })}
+
+                        {canMoveHere && (
+                          <li>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveToTeam(team.id)}
+                              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[#2563EB] bg-[#EFF6FF] px-3 py-2 text-sm font-bold text-[#2563EB] hover:bg-[#DBEAFE]"
+                            >
+                              <Plus className="h-4 w-4" aria-hidden="true" />
+                              <span>Move here</span>
+                            </button>
+                          </li>
+                        )}
+                      </ul>
+
+                      <div className="rounded-b-[9px] border-t-[3px] border-[#111111] bg-[#F7F5EE] p-3">
+                        <button
+                          type="button"
+                          disabled={isAnimating}
+                          onClick={() => setCrownTeamId(team.id)}
+                          className={`tactile-press flex min-h-12 w-full items-center justify-center gap-2 rounded-md border-2 border-[#111111] px-4 text-sm font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40 ${
+                            isCrowned
+                              ? 'bg-[#16A34A] text-white'
+                              : isLeader
+                                ? 'bg-[#111111] text-[#60A5FA] hover:bg-neutral-800'
+                                : 'bg-white text-[#111111] hover:bg-[#EFF6FF]'
+                          }`}
+                        >
+                          <Trophy className="h-4 w-4" aria-hidden="true" />
+                          <span>Crown Final Winner</span>
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </section>
+            ))}
+        </>
       )}
 
       <NativeDialog

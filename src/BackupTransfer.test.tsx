@@ -394,6 +394,8 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
       await user.click(screen.getByRole('button', { name: /leaderboard/i }))
       expect(screen.getByRole('heading', { name: /winter term — point race/i })).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: /group maker/i }))
+      const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+      await user.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
       expect(screen.getByText('Orbit Crew')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: /lesson hooks/i }))
       expect(screen.getByRole('heading', { name: 'Photosynthesis' })).toBeInTheDocument()
@@ -739,6 +741,8 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
     await user.click(within(manager).getByRole('button', { name: /^done$/i }))
 
     await user.click(screen.getByRole('button', { name: /group maker/i }))
+    const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+    await user.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
     const setup = screen.getByRole('region', { name: /deal setup/i })
     const reDealBtn = within(setup).getByRole('button', {
       name: /re-deal \(keep 1 locked\)/i,

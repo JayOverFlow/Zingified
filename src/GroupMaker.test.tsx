@@ -57,7 +57,137 @@ function seedClass(students: Student[], options?: { absentIds?: string[]; lateId
   localStorage.setItem(STORAGE_KEY, JSON.stringify(doc))
 }
 
+async function openGroupModeStage(
+  user: ReturnType<typeof userEvent.setup>,
+  modeName: 'Card Deal' | 'The Boat Is Sinking' | 'Plinko Drop' = 'Card Deal',
+) {
+  await user.click(screen.getByRole('button', { name: /group maker/i }))
+  const card = screen.getByRole('heading', { name: modeName }).closest('article')!
+  await user.click(within(card).getByRole('button', { name: /open stage/i }))
+}
+
 describe('<App /> — Group Maker', () => {
+  it('opens on the 3-Mode landing grid, persists Set Default per Class, navigates via Open Stage / All 3 Modes, and shares teams, scores, locks, captains, keep-apart, saved, and rules across Modes', async () => {
+    const user = userEvent.setup()
+
+    const today = new Date()
+    const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+    const doc: ZingifiedDocument = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      classes: [
+        {
+          id: 'cls-1',
+          name: 'Period 2 — Math',
+          students: makeStudents(4),
+          attendanceByDate: { [dateKey]: {} },
+          pointAwards: [],
+          toolSlots: {},
+        },
+        {
+          id: 'cls-2',
+          name: 'Period 4 — History',
+          students: makeStudents(4),
+          attendanceByDate: { [dateKey]: {} },
+          pointAwards: [],
+          toolSlots: {},
+        },
+      ],
+      hooks: [],
+      settings: {
+        muted: false,
+        lastSelectedClassId: 'cls-1',
+        lastBackupAt: null,
+      },
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(doc))
+
+    const firstRender = render(<App />)
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+
+    expect(
+      screen.getByRole('heading', { name: /choose a group maker mode/i }),
+    ).toBeInTheDocument()
+
+    // All 3 Mode cards appear with vibe tags and Open Stage
+    for (const mode of [
+      { name: 'Card Deal', badge: 'Classic Table' },
+      { name: 'The Boat Is Sinking', badge: 'Wave Scramble' },
+      { name: 'Plinko Drop', badge: 'Arcade Pegs' },
+    ]) {
+      const card = screen.getByRole('heading', { name: mode.name }).closest('article')!
+      expect(within(card).getByText(mode.badge)).toBeInTheDocument()
+      expect(within(card).getByRole('button', { name: /open stage/i })).toBeEnabled()
+    }
+
+    // Card Deal is initially default for Period 2; star Plinko Drop as default
+    const cardDealDefaultBtn = screen.getByRole('button', {
+      name: /set card deal as default/i,
+    })
+    const plinkoDefaultBtn = screen.getByRole('button', {
+      name: /set plinko drop as default/i,
+    })
+    expect(cardDealDefaultBtn).toHaveAttribute('aria-pressed', 'true')
+    await user.click(plinkoDefaultBtn)
+    expect(plinkoDefaultBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(cardDealDefaultBtn).toHaveAttribute('aria-pressed', 'false')
+
+    // Period 4 still defaults to Card Deal; Period 2 retains Plinko Drop across remount
+    await user.selectOptions(screen.getByLabelText(/active class/i), 'cls-2')
+    expect(
+      screen.getByRole('button', { name: /set card deal as default/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await user.selectOptions(screen.getByLabelText(/active class/i), 'cls-1')
+    expect(
+      screen.getByRole('button', { name: /set plinko drop as default/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    firstRender.unmount()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    expect(
+      screen.getByRole('button', { name: /set plinko drop as default/i }),
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    // Open Card Deal stage, deal 2 teams, lock a student, score +1, and configure Rules & Saved
+    const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+    await user.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
+    const setup = screen.getByRole('region', { name: /deal setup/i })
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+    await user.selectOptions(within(setup).getByLabelText(/names/i), 'classic')
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    const skipCardBtn = within(setup).queryByRole('button', { name: /skip/i })
+    if (skipCardBtn) await user.click(skipCardBtn)
+
+    const cards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+    await user.click(within(cards[0]).getByRole('button', { name: /add \+1 group points to team 1/i }))
+    const firstStudentRow = cards[0].querySelector('[data-student-id]') as HTMLElement
+    const firstStudentName = within(firstStudentRow).getAllByRole('button')[0].textContent!
+    await user.click(within(firstStudentRow).getByRole('button', { name: new RegExp(`lock ${firstStudentName}`, 'i') }))
+
+    // Switch back via All 3 Modes -> open Boat Is Sinking -> same teams, score, lock, and header badges preserved
+    await user.click(screen.getByRole('button', { name: /all 3 modes/i }))
+    expect(screen.getByRole('heading', { name: /choose a group maker mode/i })).toBeInTheDocument()
+
+    const boatCard = screen.getByRole('heading', { name: 'The Boat Is Sinking' }).closest('article')!
+    await user.click(within(boatCard).getByRole('button', { name: /open stage/i }))
+    expect(screen.getByRole('heading', { name: 'The Boat Is Sinking' })).toBeInTheDocument()
+    const boatTeams = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+    expect(within(boatTeams[0]).getByText('1')).toBeInTheDocument()
+    expect(within(boatTeams[0]).getByRole('button', { name: new RegExp(`unlock ${firstStudentName}`, 'i') })).toBeInTheDocument()
+
+    // Leave Group Maker to Roster and return -> lands on 3-Mode grid, teams intact inside Plinko Drop stage
+    await user.click(screen.getByRole('button', { name: /roster & attendance/i }))
+    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    expect(screen.getByRole('heading', { name: /choose a group maker mode/i })).toBeInTheDocument()
+
+    const plinkoCard = screen.getByRole('heading', { name: 'Plinko Drop' }).closest('article')!
+    await user.click(within(plinkoCard).getByRole('button', { name: /open stage/i }))
+    const plinkoTeams = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+    expect(within(plinkoTeams[0]).getByText('1')).toBeInTheDocument()
+    expect(within(plinkoTeams[0]).getByRole('button', { name: new RegExp(`unlock ${firstStudentName}`, 'i') })).toBeInTheDocument()
+  })
+
   it('supports Deal Setup (By # of Teams / By Team Size, stepper with remainder preview, 4 name themes, button-only Shuffle & Deal with no Space shortcut) with zero per-Student +1 buttons', async () => {
     const user = userEvent.setup()
 
@@ -71,8 +201,8 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(8), { absentIds: ['stu-8'] })
     render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
-    expect(screen.getByRole('heading', { name: /group maker/i })).toBeInTheDocument()
+    await openGroupModeStage(user, 'Card Deal')
+    expect(screen.getByRole('heading', { name: /card deal/i })).toBeInTheDocument()
 
     // Default By # of Teams (4) with 7 eligible -> 4 teams (2, 2, 2, 1) or default 3/4
     const setup = screen.getByRole('region', { name: /deal setup/i })
@@ -169,16 +299,18 @@ describe('<App /> — Group Maker', () => {
       render(<App />)
 
       fireEvent.click(screen.getByRole('button', { name: /group maker/i }))
+      const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+      fireEvent.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
 
       // Start deal: plays riffle sound and shows Dealing 0/4 · Skip
       fireEvent.click(screen.getByRole('button', { name: /shuffle & deal/i }))
       expect(screen.getByRole('button', { name: /dealing 0\/4 · skip/i })).toBeInTheDocument()
       expect(createOscillator).toHaveBeenCalled()
 
-      // Advance through 2 card steps: Dealing 2/4 · Skip and deal sounds play
+      // Advance through 2 card steps at default 4s duration (160ms lead-in + 1 * 925ms)
       createOscillator.mockClear()
       act(() => {
-        vi.advanceTimersByTime(180 + 120)
+        vi.advanceTimersByTime(160 + 925)
       })
       expect(screen.getByRole('button', { name: /dealing 2\/4 · skip/i })).toBeInTheDocument()
       expect(createOscillator).toHaveBeenCalled()
@@ -249,7 +381,7 @@ describe('<App /> — Group Maker', () => {
       seedClass(makeStudents(4))
       const firstRender = render(<App />)
 
-      await user.click(screen.getByRole('button', { name: /group maker/i }))
+      await openGroupModeStage(user, 'Card Deal')
 
       // Set 2 teams, Numbered theme, deal & skip
       const setup = screen.getByRole('region', { name: /deal setup/i })
@@ -317,7 +449,7 @@ describe('<App /> — Group Maker', () => {
       // Persist across remount
       firstRender.unmount()
       render(<App />)
-      await user.click(screen.getByRole('button', { name: /group maker/i }))
+      await openGroupModeStage(user, 'Card Deal')
       const reloadedCards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
       expect(within(reloadedCards[0]).getByText(lockedName)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /re-deal \(keep 1 locked\)/i })).toBeInTheDocument()
@@ -331,7 +463,7 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(4))
     render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const setup = screen.getByRole('region', { name: /deal setup/i })
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
@@ -355,7 +487,7 @@ describe('<App /> — Group Maker', () => {
     await user.click(screen.getByRole('button', { name: new RegExp(`${targetName}: late`, 'i') }))
 
     // Return to Group Maker: team assignment intact, targetName greyed out with Absent badge
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const updatedCard = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')[0]
     const updatedIds = Array.from(updatedCard.querySelectorAll('[data-student-id]')).map((el) =>
       el.getAttribute('data-student-id')!,
@@ -378,7 +510,7 @@ describe('<App /> — Group Maker', () => {
     await user.click(screen.getByRole('button', { name: new RegExp(`${targetName}: absent`, 'i') }))
     await user.click(screen.getByRole('button', { name: new RegExp(`${targetName}: present`, 'i') }))
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const restoredCard = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')[0]
     const restoredRow = restoredCard.querySelector(`[data-student-id="${firstTeamStudentIds[0]}"]`)!
     expect(restoredRow).toHaveAttribute('data-student-absent', 'false')
@@ -424,7 +556,7 @@ describe('<App /> — Group Maker', () => {
       seedClass(makeStudents(4))
       const firstRender = render(<App />)
 
-      await user.click(screen.getByRole('button', { name: /group maker/i }))
+      await openGroupModeStage(user, 'Card Deal')
       const setup = screen.getByRole('region', { name: /deal setup/i })
       await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
       await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
@@ -511,7 +643,7 @@ describe('<App /> — Group Maker', () => {
       expect(screen.getAllByText('2 pts')).toHaveLength(2)
       expect(screen.getAllByText('0 pts')).toHaveLength(2)
 
-      await user.click(screen.getByRole('button', { name: /group maker/i }))
+      await openGroupModeStage(user, 'Card Deal')
       const persistedCards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
       expect(within(persistedCards[0]).getByText('2')).toBeInTheDocument()
       expect(within(persistedCards[0]).getByText('LEAD')).toBeInTheDocument()
@@ -526,7 +658,7 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(4), { lateIds: ['stu-3'], absentIds: ['stu-4'] })
     const firstRender = render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const setup = screen.getByRole('region', { name: /deal setup/i })
     expect(within(setup).getByText(/3 ready →/i)).toBeInTheDocument()
 
@@ -594,7 +726,7 @@ describe('<App /> — Group Maker', () => {
     // Verify localStorage persistence across remount
     firstRender.unmount()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     expect(screen.getByRole('button', { name: /rules/i })).toHaveTextContent(/1/)
     const persistedGrid = screen.getByRole('region', { name: /teams grid/i })
     expect(within(persistedGrid).getAllByText(/^captain$/i)).toHaveLength(2)
@@ -605,7 +737,7 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(4))
     const firstRender = render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const setup = screen.getByRole('region', { name: /deal setup/i })
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
@@ -663,7 +795,7 @@ describe('<App /> — Group Maker', () => {
 
     firstRender.unmount()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     expect(screen.getByRole('button', { name: /rules/i })).toHaveTextContent(/1/)
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
     const savedSlot = saved.classes[0].toolSlots.groups as { keepApartPairs: [string, string][] }
@@ -675,7 +807,7 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(4))
     const firstRender = render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const setup = screen.getByRole('region', { name: /deal setup/i })
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
@@ -735,7 +867,7 @@ describe('<App /> — Group Maker', () => {
     // Remount <App /> and verify savedPresets + loaded teams persisted
     firstRender.unmount()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     expect(screen.getByRole('heading', { name: 'Lab Squad' })).toBeInTheDocument()
 
     // Delete "Lab Partners" preset and verify removal in UI + localStorage
@@ -759,7 +891,7 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(4), { absentIds: ['stu-4'] })
     const firstRender = render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const setup = screen.getByRole('region', { name: /deal setup/i })
     expect(within(setup).getByText(/3 ready →/i)).toBeInTheDocument()
 
@@ -804,7 +936,7 @@ describe('<App /> — Group Maker', () => {
     // Return to Group Maker, remount, verify benched persists, then return Maya Lin to pool
     firstRender.unmount()
     render(<App />)
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     await user.click(screen.getByRole('button', { name: /1 absent · 1 benched · bench/i }))
     const persistedDialog = screen.getByRole('dialog', { name: /absent & bench/i })
     await user.click(
@@ -827,7 +959,7 @@ describe('<App /> — Group Maker', () => {
     seedClass(makeStudents(4))
     render(<App />)
 
-    await user.click(screen.getByRole('button', { name: /group maker/i }))
+    await openGroupModeStage(user, 'Card Deal')
     const setup = screen.getByRole('region', { name: /deal setup/i })
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
     await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
@@ -853,5 +985,215 @@ describe('<App /> — Group Maker', () => {
 
     await user.click(screen.getByRole('button', { name: /roster & attendance/i }))
     expect(screen.getAllByText('0 pts')).toHaveLength(4)
+  })
+
+  it('persists Animation Duration (2s-10s presets, -/+ steppers, slider) per Class and scales reveal timing across Modes', async () => {
+    const user = userEvent.setup()
+
+    const today = new Date()
+    const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+    const doc: ZingifiedDocument = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      classes: [
+        {
+          id: 'cls-1',
+          name: 'Period 2 — Math',
+          students: makeStudents(4),
+          attendanceByDate: { [dateKey]: {} },
+          pointAwards: [],
+          toolSlots: {},
+        },
+        {
+          id: 'cls-2',
+          name: 'Period 4 — History',
+          students: makeStudents(4),
+          attendanceByDate: { [dateKey]: {} },
+          pointAwards: [],
+          toolSlots: {},
+        },
+      ],
+      hooks: [],
+      settings: {
+        muted: false,
+        lastSelectedClassId: 'cls-1',
+        lastBackupAt: null,
+      },
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(doc))
+
+    const firstRender = render(<App />)
+    await openGroupModeStage(user, 'Card Deal')
+
+    const slider = screen.getByRole('slider', {
+      name: /animation duration \(seconds\)/i,
+    })
+    expect(slider).toHaveValue('4')
+
+    // Presets & -/+ steppers clamp cleanly at 2..10 and persist per Class
+    await user.click(screen.getByRole('button', { name: 'Drama 9s' }))
+    expect(slider).toHaveValue('9')
+    await user.click(screen.getByRole('button', { name: /increase animation duration/i }))
+    expect(slider).toHaveValue('10')
+    expect(screen.getByRole('button', { name: /increase animation duration/i })).toBeDisabled()
+
+    await user.selectOptions(screen.getByLabelText(/active class/i), 'cls-2')
+    expect(
+      screen.getByRole('slider', { name: /animation duration \(seconds\)/i }),
+    ).toHaveValue('4')
+    await user.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    expect(
+      screen.getByRole('button', { name: /decrease animation duration/i }),
+    ).toBeDisabled()
+
+    await user.selectOptions(screen.getByLabelText(/active class/i), 'cls-1')
+    expect(
+      screen.getByRole('slider', { name: /animation duration \(seconds\)/i }),
+    ).toHaveValue('10')
+
+    firstRender.unmount()
+    render(<App />)
+    await openGroupModeStage(user, 'The Boat Is Sinking')
+    expect(
+      screen.getByRole('slider', { name: /animation duration \(seconds\)/i }),
+    ).toHaveValue('10')
+
+    // Scale Boat Is Sinking reveal timing to Fast 2s, then verify Skip & Plinko Drop stage
+    await user.click(screen.getByRole('button', { name: 'Fast 2s' }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /sound the horn/i }))
+      expect(
+        screen.getByRole('region', { name: /the boat is sinking stage/i }),
+      ).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(1950)
+      })
+      // Celebrate beat holds briefly around 2s, then transitions to Teams Grid
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      expect(
+        screen.queryByRole('region', { name: /the boat is sinking stage/i }),
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole('region', { name: /teams grid/i })).toBeInTheDocument()
+
+      // Switch to Plinko Drop and verify Skip jumps immediately to Teams Grid
+      fireEvent.click(screen.getByRole('button', { name: /all 3 modes/i }))
+      const plinkoCard = screen.getByRole('heading', { name: 'Plinko Drop' }).closest('article')!
+      fireEvent.click(within(plinkoCard).getByRole('button', { name: /open stage/i }))
+      fireEvent.click(screen.getByRole('button', { name: /drop the wave/i }))
+      const plinkoStage = screen.getByRole('region', { name: /plinko drop stage/i })
+      expect(plinkoStage).toBeInTheDocument()
+      fireEvent.click(within(plinkoStage).getByRole('button', { name: /skip/i }))
+      expect(screen.getByRole('region', { name: /teams grid/i })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gates Projector Focus to Mode stages, hides setup/Saved/Rules/card edit chrome while keeping live scoring, Crown Final Winner, and compact header action working, and resets on exit or tool switch', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    )
+
+    try {
+      const user = userEvent.setup()
+      seedClass(makeStudents(4))
+      render(<App />)
+
+      await user.click(screen.getByRole('button', { name: /group maker/i }))
+
+      // 3-Mode grid: Projector Focus is hidden, Saved & Rules are shown
+      const header = screen.getByRole('banner')
+      expect(
+        within(header).queryByRole('button', { name: /projector focus/i }),
+      ).not.toBeInTheDocument()
+      expect(within(header).getByRole('button', { name: /saved/i })).toBeInTheDocument()
+      expect(within(header).getByRole('button', { name: /rules/i })).toBeInTheDocument()
+
+      // Enable Pick Team Captain so captain edit chrome is also verified hidden in Focus
+      await user.click(within(header).getByRole('button', { name: /rules/i }))
+      const rulesDialog = screen.getByRole('dialog', { name: /rules & constraints/i })
+      await user.click(within(rulesDialog).getByRole('switch', { name: /pick team captain/i }))
+      await user.click(within(rulesDialog).getByRole('button', { name: /done/i }))
+
+      // Open Boat Is Sinking stage -> Projector Focus appears in header
+      const boatCard = screen
+        .getByRole('heading', { name: 'The Boat Is Sinking' })
+        .closest('article')!
+      await user.click(within(boatCard).getByRole('button', { name: /open stage/i }))
+
+      const focusBtn = within(header).getByRole('button', {
+        name: /projector focus/i,
+      })
+      expect(focusBtn).toHaveAttribute('aria-pressed', 'false')
+
+      // Configure 2 teams and deal once before entering Focus
+      const setup = screen.getByRole('region', { name: /deal setup/i })
+      await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+      await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+      await user.selectOptions(within(setup).getByLabelText(/names/i), 'classic')
+      await user.click(within(setup).getByRole('button', { name: /sound the horn/i }))
+
+      // Turn Projector Focus ON
+      await user.click(focusBtn)
+      const exitBtn = within(header).getByRole('button', { name: /exit focus/i })
+      expect(exitBtn).toHaveAttribute('aria-pressed', 'true')
+
+      // Setup controls, Set Default, Saved, Rules, and per-card edit chrome are hidden
+      expect(screen.queryByRole('region', { name: /deal setup/i })).not.toBeInTheDocument()
+      expect(within(header).queryByRole('button', { name: /saved/i })).not.toBeInTheDocument()
+      expect(within(header).queryByRole('button', { name: /rules/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /set default/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /rename/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /reroll name for/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /lock /i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /make .+ captain/i })).not.toBeInTheDocument()
+
+      // Compact header Shuffle & Deal works in Focus (and no Space shortcut)
+      const headerDealBtn = within(header).getByRole('button', { name: /shuffle & deal/i })
+      expect(headerDealBtn).toBeInTheDocument()
+      await user.click(headerDealBtn)
+
+      // Live group scoring & Crown Final Winner still work inside Focus
+      const grid = screen.getByRole('region', { name: /teams grid/i })
+      const cards = within(grid).getAllByRole('article')
+      await user.click(within(cards[0]).getByRole('button', { name: /add \+1 group points to team 1/i }))
+      expect(within(cards[0]).getByText('1')).toBeInTheDocument()
+
+      await user.click(within(cards[0]).getByRole('button', { name: /crown final winner/i }))
+      const crownDialog = screen.getByRole('dialog')
+      await user.click(within(crownDialog).getByRole('button', { name: /\+1\s*each/i }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      // Exiting via All 3 Modes resets Projector Focus off
+      await user.click(screen.getByRole('button', { name: /all 3 modes/i }))
+      expect(within(header).queryByRole('button', { name: /projector focus/i })).not.toBeInTheDocument()
+      expect(within(header).queryByRole('button', { name: /exit focus/i })).not.toBeInTheDocument()
+
+      // Re-enter stage -> Focus is OFF; enable Focus again, switch Tool -> resets Focus off
+      const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+      await user.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
+      expect(within(header).getByRole('button', { name: /projector focus/i })).toHaveAttribute('aria-pressed', 'false')
+      await user.click(within(header).getByRole('button', { name: /projector focus/i }))
+      expect(within(header).getByRole('button', { name: /exit focus/i })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /roster & attendance/i }))
+      await user.click(screen.getByRole('button', { name: /group maker/i }))
+      expect(screen.getByRole('heading', { name: /choose a group maker mode/i })).toBeInTheDocument()
+      expect(within(header).queryByRole('button', { name: /exit focus/i })).not.toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

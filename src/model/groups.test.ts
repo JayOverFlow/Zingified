@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { getGroupMakerToolSlot, updateGroupMakerToolSlot } from './groups'
+import {
+  GROUP_MAKER_MODES,
+  getGroupMakerToolSlot,
+  getGroupModeMeta,
+  updateGroupMakerToolSlot,
+} from './groups'
 import type { Classroom, GroupRevealModeId } from './types'
 
 function makeClass(groupsSlot?: unknown): Classroom {
@@ -89,5 +94,18 @@ describe('getGroupMakerToolSlot & updateGroupMakerToolSlot', () => {
     }))
     expect(getGroupMakerToolSlot(clampedLow).defaultMode).toBe('card-deal')
     expect(getGroupMakerToolSlot(clampedLow).animationDurationSec).toBe(2)
+  })
+})
+
+describe('GROUP_MAKER_MODES & getGroupModeMeta', () => {
+  it('defines all three Group Maker Modes and resolves metadata by id', () => {
+    expect(GROUP_MAKER_MODES.map((m) => m.id)).toEqual([
+      'card-deal',
+      'boat-sinking',
+      'plinko-drop',
+    ])
+    expect(getGroupModeMeta('boat-sinking').name).toBe('The Boat Is Sinking')
+    expect(getGroupModeMeta('plinko-drop').ctaLabel).toBe('Drop the Wave')
+    expect(getGroupModeMeta('unknown' as GroupRevealModeId).id).toBe('card-deal')
   })
 })
