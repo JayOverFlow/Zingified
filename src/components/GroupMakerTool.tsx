@@ -77,6 +77,12 @@ import {
   GroupRevealPreview,
   type GroupDealAnimationState,
 } from './groups/GroupModeShared'
+import {
+  PlinkoDropStage,
+  formatPlinkoCallout,
+  getDropTimingBounds,
+  type PlinkoChoreographyState,
+} from './groups/PlinkoDropStage'
 
 interface GroupMakerHeaderActionsProps {
   activeClass: Classroom
@@ -333,8 +339,10 @@ export function GroupMakerTool({
   const [benchOpen, setBenchOpen] = useState(false)
   const [lastWinningTeamId, setLastWinningTeamId] = useState<string | null>(null)
   const [dealAnim, setDealAnim] = useState<GroupDealAnimationState | null>(null)
+  const [plinkoState, setPlinkoState] = useState<PlinkoChoreographyState | null>(null)
 
   const timersRef = useRef<number[]>([])
+  const rafRef = useRef<number | null>(null)
   const confettiTimerRef = useRef<number | null>(null)
   const stageConfettiCounterRef = useRef(0)
   const mutedRef = useRef(muted)
@@ -345,6 +353,10 @@ export function GroupMakerTool({
       window.clearTimeout(id)
     }
     timersRef.current = []
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
   }, [])
 
   const clearStageConfetti = useCallback(() => {
@@ -381,6 +393,7 @@ export function GroupMakerTool({
     clearDealTimers()
     clearStageConfetti()
     setDealAnim(null)
+    setPlinkoState(null)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setCrownTeamId(null)
@@ -415,7 +428,9 @@ export function GroupMakerTool({
     [eligibleIds, slot.lockedByTeam, slot.teams],
   )
 
-  const isAnimating = dealAnim !== null
+  const isPlinkoAnimating =
+    plinkoState !== null && plinkoState.phase !== 'completed'
+  const isAnimating = dealAnim !== null || isPlinkoAnimating
   const canDeal = eligible.length > 0
   const revealedSet = useMemo(
     () =>
@@ -454,6 +469,7 @@ export function GroupMakerTool({
   const openStage = (modeId: GroupRevealModeId) => {
     clearDealTimers()
     setDealAnim(null)
+    setPlinkoState(null)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setActiveMode(modeId)
@@ -465,6 +481,7 @@ export function GroupMakerTool({
     clearDealTimers()
     clearStageConfetti()
     setDealAnim(null)
+    setPlinkoState(null)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setView('grid')
@@ -473,6 +490,9 @@ export function GroupMakerTool({
   const skipDealAnimation = useCallback(() => {
     clearDealTimers()
     setDealAnim(null)
+    setPlinkoState((prev) =>
+      prev ? { ...prev, phase: 'completed', progress: 1 } : null,
+    )
     playGroupSound('complete', mutedRef.current)
   }, [clearDealTimers])
 
@@ -489,6 +509,107 @@ export function GroupMakerTool({
       ...prev,
       teams: result.teams,
     }))
+
+    if (activeMode === 'plinko-drop') {
+      setDealAnim(null)
+      const callout = formatPlinkoCallout(
+        slot.mode,
+        slot.teamSize,
+        result.teams.length,
+      )
+
+      if (prefersReducedMotion()) {
+        setPlinkoState({
+          phase: 'completed',
+          callout,
+          teams: result.teams,
+          dealOrder: result.dealOrder,
+          lockedIds: result.lockedKeptIds,
+          progress: 1,
+        })
+        playGroupSound('complete', mutedRef.current)
+        return
+      }
+
+      const totalMs = slot.animationDurationSec * 1000
+      const celebrateMs = Math.min(1250, Math.max(650, Math.round(totalMs * 0.2)))
+      const dropMs = Math.max(900, totalMs - celebrateMs)
+      const totalSteps = result.dealOrder.length
+
+      if (totalSteps === 0) {
+        setPlinkoState({
+          phase: 'celebrating',
+          callout,
+          teams: result.teams,
+          dealOrder: [],
+          lockedIds: result.lockedKeptIds,
+          progress: 1,
+        })
+        playGroupSound('complete', mutedRef.current)
+        const doneTid = window.setTimeout(() => {
+          setPlinkoState((prev) => (prev ? { ...prev, phase: 'completed' } : null))
+        }, celebrateMs)
+        timersRef.current.push(doneTid)
+        return
+      }
+
+      const endThresholds = result.dealOrder.map(
+        (_, idx) => getDropTimingBounds(idx, totalSteps).endT,
+      )
+      const soundStride = totalSteps > 16 ? 3 : totalSteps > 10 ? 2 : 1
+
+      setPlinkoState({
+        phase: 'dropping',
+        callout,
+        teams: result.teams,
+        dealOrder: result.dealOrder,
+        lockedIds: result.lockedKeptIds,
+        progress: 0,
+      })
+      playGroupSound('riffle', mutedRef.current)
+
+      const startTime = performance.now()
+      let lastLandedSoundIdx = -1
+
+      const tick = (now: number) => {
+        const progress = Math.min(1, (now - startTime) / dropMs)
+
+        let newlyLanded = lastLandedSoundIdx
+        while (
+          newlyLanded + 1 < endThresholds.length &&
+          progress >= endThresholds[newlyLanded + 1]
+        ) {
+          newlyLanded += 1
+          const isFinal = newlyLanded === endThresholds.length - 1
+          if (isFinal || newlyLanded % soundStride === 0) {
+            playGroupSound('deal', mutedRef.current, newlyLanded)
+          }
+        }
+        lastLandedSoundIdx = newlyLanded
+
+        if (progress < 1) {
+          setPlinkoState((prev) => (prev ? { ...prev, progress } : null))
+          rafRef.current = window.requestAnimationFrame(tick)
+          return
+        }
+
+        rafRef.current = null
+        setPlinkoState((prev) =>
+          prev ? { ...prev, phase: 'celebrating', progress: 1 } : null,
+        )
+        playGroupSound('complete', mutedRef.current)
+
+        const doneTid = window.setTimeout(() => {
+          setPlinkoState((prev) => (prev ? { ...prev, phase: 'completed' } : null))
+        }, celebrateMs)
+        timersRef.current.push(doneTid)
+      }
+
+      rafRef.current = window.requestAnimationFrame(tick)
+      return
+    }
+
+    setPlinkoState(null)
 
     if (prefersReducedMotion() || result.dealOrder.length === 0) {
       setDealAnim(null)
@@ -685,8 +806,20 @@ export function GroupMakerTool({
 
   const stepperValue = slot.mode === 'byTeams' ? slot.teamCount : slot.teamSize
   const modeMeta = getGroupModeMeta(activeMode)
-  const hideTeamsDuringPreview =
-    dealAnim !== null && dealAnim.mode !== 'card-deal'
+  const hideTeamsDuringPreview = isAnimating && activeMode !== 'card-deal'
+  const plinkoCalloutPreview = formatPlinkoCallout(
+    slot.mode,
+    slot.teamSize,
+    layoutPreview.count,
+  )
+  const plinkoSetupLabel =
+    plinkoState && isPlinkoAnimating
+      ? plinkoState.phase === 'celebrating'
+        ? 'TEAMS LOCKED! · Skip'
+        : `Dropping ${plinkoState.dealOrder.filter((_, idx) => plinkoState.progress >= getDropTimingBounds(idx, plinkoState.dealOrder.length).endT).length}/${plinkoState.dealOrder.length} · Skip`
+      : dealAnim
+        ? `Dealing ${dealAnim.step}/${dealAnim.total} · Skip`
+        : 'Skip'
 
   return (
     <div className="flex flex-col gap-5">
@@ -946,9 +1079,7 @@ export function GroupMakerTool({
                       className="tactile-press inline-flex min-h-12 items-center gap-2 rounded-md border-[3px] border-[#111111] bg-[#111111] px-5 text-base font-bold text-[#60A5FA] shadow-[4px_4px_0_#2563EB] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
                     >
                       <FastForward className="h-5 w-5" aria-hidden="true" />
-                      <span>
-                        Dealing {dealAnim.step}/{dealAnim.total} · Skip
-                      </span>
+                      <span>{plinkoSetupLabel}</span>
                     </button>
                   ) : (
                     <button
@@ -1075,7 +1206,23 @@ export function GroupMakerTool({
             </div>
           )}
 
-          {dealAnim && (
+          {activeMode === 'plinko-drop' && (
+            <PlinkoDropStage
+              anim={plinkoState}
+              teams={slot.teams}
+              eligible={eligible}
+              studentById={studentById}
+              lockedByTeam={slot.lockedByTeam}
+              layoutPreview={layoutPreview}
+              calloutPreview={plinkoCalloutPreview}
+              durationSec={slot.animationDurationSec}
+              projectorFocus={projectorFocus}
+              onTriggerDeal={triggerDeal}
+              onSkip={skipDealAnimation}
+            />
+          )}
+
+          {dealAnim && dealAnim.mode !== 'plinko-drop' && (
             <GroupRevealPreview
               anim={dealAnim}
               teams={slot.teams}
@@ -1088,6 +1235,11 @@ export function GroupMakerTool({
           )}
 
           {!hideTeamsDuringPreview &&
+            !(
+              activeMode === 'plinko-drop' &&
+              slot.teams.length === 0 &&
+              eligible.length > 0
+            ) &&
             (slot.teams.length === 0 ? (
               <section
                 aria-label="Teams Grid"
@@ -1664,6 +1816,7 @@ export function GroupMakerTool({
           clearDealTimers()
           clearStageConfetti()
           setDealAnim(null)
+          setPlinkoState(null)
           setSelectedSwapId(null)
           setEditingTeamId(null)
           setLastWinningTeamId(null)
