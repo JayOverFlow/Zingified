@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App'
+import indexCss from './index.css?raw'
 import {
   CURRENT_SCHEMA_VERSION,
   STORAGE_KEY,
@@ -1194,6 +1195,232 @@ describe('<App /> — Group Maker', () => {
       expect(within(header).queryByRole('button', { name: /exit focus/i })).not.toBeInTheDocument()
     } finally {
       vi.unstubAllGlobals()
+    }
+  })
+
+  it('fires a geometric zero-yellow confetti burst and plays fanfare when opening Crown Final Winner <dialog>', async () => {
+    const createOscillator = vi.fn(() => ({
+      type: 'triangle',
+      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    }))
+    const createGain = vi.fn(() => ({
+      gain: {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+    }))
+    vi.stubGlobal(
+      'AudioContext',
+      vi.fn(() => ({
+        currentTime: 0,
+        state: 'running',
+        destination: {},
+        resume: vi.fn().mockResolvedValue(undefined),
+        createOscillator,
+        createGain,
+      })),
+    )
+
+    try {
+      const user = userEvent.setup()
+      seedClass(makeStudents(4))
+      render(<App />)
+
+      await openGroupModeStage(user, 'Card Deal')
+      const setup = screen.getByRole('region', { name: /deal setup/i })
+      await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+      await user.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+      await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+      await user.click(within(setup).getByRole('button', { name: /skip/i }))
+
+      createOscillator.mockClear()
+      const cards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+      await user.click(within(cards[0]).getByRole('button', { name: /crown final winner/i }))
+
+      // Fanfare played on dialog open
+      expect(createOscillator).toHaveBeenCalled()
+
+      // Burst #1 rendered inside the dialog with zero-yellow geometric confetti pieces
+      const dialog = screen.getByRole('dialog')
+      const dialogBurst = dialog.querySelector('[data-confetti-burst="dialog"]')
+      expect(dialogBurst).not.toBeNull()
+      expect(dialogBurst).toHaveAttribute('aria-hidden', 'true')
+      const pieces = dialogBurst!.querySelectorAll<HTMLElement>('.confetti-piece')
+      expect(pieces.length).toBeGreaterThanOrEqual(12)
+
+      // Zero yellow/amber colors (e.g. no yellow/gold/amber rgb where high red + high green + low blue)
+      for (const piece of pieces) {
+        const bg = piece.style.backgroundColor
+        expect(bg).toBeTruthy()
+        const match = bg.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)
+        expect(match).not.toBeNull()
+        const [, r, g, b] = match!.map(Number)
+        const isYellowOrAmber = r > 180 && g > 130 && b < 100
+        expect(isYellowOrAmber).toBe(false)
+      }
+
+      // Close, mute sound, reopen -> Burst #1 renders again without playing audio
+      await user.click(within(dialog).getByRole('button', { name: /close final winner/i }))
+      await user.click(screen.getByRole('button', { name: /mute sound effects/i }))
+      createOscillator.mockClear()
+
+      await user.click(within(cards[0]).getByRole('button', { name: /crown final winner/i }))
+      expect(createOscillator).not.toHaveBeenCalled()
+      expect(screen.getByRole('dialog').querySelector('[data-confetti-burst="dialog"]')).not.toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('fires a stage-wide zero-yellow confetti burst over Teams Grid on +N Each award, preserves Absent exclusion, Undo & crowned highlight, and cleans up on timeout or Class change', () => {
+    try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const students = makeStudents(4)
+      const doc: ZingifiedDocument = {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        classes: [
+          {
+            id: 'cls-1',
+            name: 'Period 2 — Math',
+            students,
+            attendanceByDate: {},
+            pointAwards: [],
+            toolSlots: {},
+          },
+          {
+            id: 'cls-2',
+            name: 'Period 3 — Science',
+            students: makeStudents(4),
+            attendanceByDate: {},
+            pointAwards: [],
+            toolSlots: {},
+          },
+        ],
+        hooks: [],
+        settings: {
+          muted: false,
+          lastSelectedClassId: 'cls-1',
+          lastBackupAt: null,
+        },
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(doc))
+
+      const { unmount } = render(<App />)
+
+      // Navigate to Group Maker -> Card Deal stage, set 2 teams, deal, and skip
+      fireEvent.click(screen.getByRole('button', { name: /group maker/i }))
+      const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+      fireEvent.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
+      const setup = screen.getByRole('region', { name: /deal setup/i })
+      fireEvent.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+      fireEvent.click(within(setup).getByRole('button', { name: /decrease number of teams/i }))
+      fireEvent.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+      fireEvent.click(within(setup).getByRole('button', { name: /skip/i }))
+
+      const grid = screen.getByRole('region', { name: /teams grid/i })
+      const team1Card = within(grid).getAllByRole('article')[0]
+      const team1Ids = Array.from(team1Card.querySelectorAll('[data-student-id]')).map((el) =>
+        el.getAttribute('data-student-id')!,
+      )
+      const absentMember = students.find((s) => s.id === team1Ids[0])!
+      const presentMember = students.find((s) => s.id === team1Ids[1])!
+
+      // Mark Team 1's first member Absent mid-lesson via Roster & Attendance
+      fireEvent.click(screen.getByRole('button', { name: /roster & attendance/i }))
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`${absentMember.name}: present`, 'i') }))
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`${absentMember.name}: late`, 'i') }))
+      fireEvent.click(screen.getByRole('button', { name: /group maker/i }))
+      const cardDealCard2 = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
+      fireEvent.click(within(cardDealCard2).getByRole('button', { name: /open stage/i }))
+
+      // No stage confetti before awarding
+      expect(document.querySelector('[data-confetti-burst="stage"]')).toBeNull()
+
+      // Open Crown Final Winner for Team 1 and award +3 Each
+      const updatedCards = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+      fireEvent.click(within(updatedCards[0]).getByRole('button', { name: /crown final winner/i }))
+      const dialog = screen.getByRole('dialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: /\+3\s*each/i }))
+
+      // Dialog closed, Team 1 highlighted as crowned winner
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(updatedCards[0].className).toContain('ring-[#16A34A]')
+
+      // Existing Point-award pipeline awarded present member only (Absent excluded), Undo works
+      const afterAward = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+      expect(afterAward.classes[0].pointAwards).toHaveLength(1)
+      expect(afterAward.classes[0].pointAwards[0].studentId).toBe(presentMember.id)
+      expect(afterAward.classes[0].pointAwards[0].amount).toBe(3)
+
+      // Burst #2 rendered over the Teams Grid with >= 18 zero-yellow geometric pieces
+      const stageBurst = document.querySelector('[data-confetti-burst="stage"]')
+      expect(stageBurst).not.toBeNull()
+      expect(stageBurst).toHaveAttribute('aria-hidden', 'true')
+      expect(stageBurst!.parentElement).toContainElement(
+        screen.getByRole('region', { name: /teams grid/i }),
+      )
+      const pieces = stageBurst!.querySelectorAll<HTMLElement>('.confetti-piece')
+      expect(pieces.length).toBeGreaterThanOrEqual(18)
+      for (const piece of pieces) {
+        const bg = piece.style.backgroundColor
+        const match = bg.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/)
+        expect(match).not.toBeNull()
+        const [, r, g, b] = match!.map(Number)
+        expect(r > 180 && g > 130 && b < 100).toBe(false)
+      }
+
+      // Undo reverts the Point award cleanly
+      const toast = screen.getByRole('region', { name: /point notifications/i })
+      fireEvent.click(within(toast).getByRole('button', { name: /^undo$/i }))
+      const afterUndo = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as ZingifiedDocument
+      expect(afterUndo.classes[0].pointAwards).toHaveLength(0)
+
+      // Stage confetti auto-cleans up after animation timer expires
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+      expect(document.querySelector('[data-confetti-burst="stage"]')).toBeNull()
+
+      // Trigger Burst #2 again on Team 2, then switch Class before timer expires -> cleans up immediately
+      fireEvent.click(within(updatedCards[1]).getByRole('button', { name: /crown final winner/i }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /\+1\s*each/i }))
+      expect(document.querySelector('[data-confetti-burst="stage"]')).not.toBeNull()
+
+      fireEvent.change(screen.getByLabelText(/active class/i), { target: { value: 'cls-2' } })
+      expect(document.querySelector('[data-confetti-burst="stage"]')).toBeNull()
+
+      // Advancing timers after class switch leaves no stale burst
+      act(() => {
+        vi.advanceTimersByTime(1100)
+      })
+      fireEvent.change(screen.getByLabelText(/active class/i), { target: { value: 'cls-1' } })
+      expect(document.querySelector('[data-confetti-burst="stage"]')).toBeNull()
+
+      // Unmounting while Burst #2 is active cleans up its timer without leaking
+      const setTimeoutSpy = vi.spyOn(window, 'setTimeout')
+      const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout')
+      const cardsBeforeUnmount = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
+      fireEvent.click(within(cardsBeforeUnmount[0]).getByRole('button', { name: /crown final winner/i }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /\+2\s*each/i }))
+      expect(document.querySelector('[data-confetti-burst="stage"]')).not.toBeNull()
+      const confettiTimerIdx = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === 1050)
+      expect(confettiTimerIdx).toBeGreaterThanOrEqual(0)
+      const confettiTimerId = setTimeoutSpy.mock.results[confettiTimerIdx]!.value
+      unmount()
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(confettiTimerId)
+      setTimeoutSpy.mockRestore()
+      clearTimeoutSpy.mockRestore()
+
+      // Confetti respects prefers-reduced-motion via .confetti-piece rules in src/index.css
+      expect(indexCss).toMatch(/\.confetti-piece\s*\{\s*display:\s*none;/)
+      expect(indexCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[\s\S]*?\.confetti-piece\s*\{[\s\S]*?confetti-burst/)
+    } finally {
+      vi.useRealTimers()
     }
   })
 })
