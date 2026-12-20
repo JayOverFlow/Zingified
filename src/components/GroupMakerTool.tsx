@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { getLocalDateKey, getStudentStatus } from '../model/classroom'
-import { prefersReducedMotion, shouldIgnoreSpaceShortcut } from '../model/dom'
+import { prefersReducedMotion } from '../model/dom'
 import {
   GROUP_NAME_THEMES,
   TEAM_PALETTES,
@@ -411,31 +411,19 @@ export function GroupMakerTool({
     })
   }, [activeClass, clearDealTimers, clearStageConfetti, eligible.length, onUpdateSlot, todayKey])
 
-  // Space triggers Deal / Re-Deal (or Skip if animating) when no <dialog> is open
+  // Escape cancels an active click-to-swap selection when no <dialog> is open
   useEffect(() => {
+    if (!selectedSwapId) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (crownTeamId !== null || document.querySelector('dialog[open]')) return
-
-      if (e.key === 'Escape' && selectedSwapId) {
+      if (e.key === 'Escape') {
         setSelectedSwapId(null)
-        return
-      }
-
-      if (shouldIgnoreSpaceShortcut(e, { allowSelector: '[data-deal-trigger]' })) {
-        return
-      }
-
-      e.preventDefault()
-      if (isAnimating) {
-        skipDealAnimation()
-      } else {
-        triggerDeal()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [crownTeamId, isAnimating, selectedSwapId, skipDealAnimation, triggerDeal])
+  }, [crownTeamId, selectedSwapId])
 
   const setMode = (mode: GroupMode) => {
     onUpdateSlot((prev) => ({ ...prev, mode }))
@@ -668,9 +656,6 @@ export function GroupMakerTool({
                     ? `Re-Deal (Keep ${activeLockedCount} Locked)`
                     : 'Shuffle & Deal'}
                 </span>
-                <kbd className="rounded border border-white/40 bg-black/20 px-1.5 py-0.5 font-mono-num text-xs">
-                  Space
-                </kbd>
               </button>
             )}
           </div>
@@ -789,7 +774,7 @@ export function GroupMakerTool({
                 Ready to deal {layoutPreview.count} {layoutPreview.count === 1 ? 'team' : 'teams'}
               </h2>
               <p className="mt-1 text-sm text-neutral-600">
-                Click <strong>Shuffle &amp; Deal</strong> or press <kbd className="rounded border border-[#111111] bg-[#F7F5EE] px-1.5 py-0.5 font-mono-num text-xs font-bold">Space</kbd> to deal Students round-robin.
+                Click <strong>Shuffle &amp; Deal</strong> to deal Students round-robin.
               </p>
             </>
           )}

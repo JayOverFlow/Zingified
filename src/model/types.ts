@@ -58,6 +58,7 @@ export interface LeaderboardToolSlot {
 }
 
 export type GroupMode = 'byTeams' | 'bySize'
+export type GroupRevealModeId = 'card-deal' | 'boat-sinking' | 'plinko-drop'
 export type GroupNameTheme = 'animals' | 'space' | 'snacks' | 'classic'
 
 export interface GroupTeam {
@@ -80,6 +81,8 @@ export interface GroupSavedPreset {
 }
 
 export interface GroupMakerToolSlot {
+  defaultMode: GroupRevealModeId
+  animationDurationSec: number
   mode: GroupMode
   teamCount: number
   teamSize: number

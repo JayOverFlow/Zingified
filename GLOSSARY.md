@@ -25,7 +25,7 @@ One of the app's classroom modules, always run against the currently selected **
 _Avoid_: Feature, page, widget
 
 **Mode**:
-One of the visual games a **Teacher** selects in Name Picker to pick a **Student**.
+One of the visual games or presentation styles a **Teacher** selects in a **Tool** (such as Name Picker or Group Maker), distinct from Group Maker's team split setting (`By # of Teams` / `By Team Size`).
 _Avoid_: Skin, theme
 
 **Projector Focus**:
