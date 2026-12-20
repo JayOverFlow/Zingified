@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeftRight,
   Bookmark,
@@ -128,6 +128,81 @@ interface DealAnimationState {
   revealedIds: string[]
 }
 
+// Zero-yellow geometric confetti palette matching design-system tokens.
+const CONFETTI_PALETTE = [
+  '#2563EB',
+  '#60A5FA',
+  '#16A34A',
+  '#7C3AED',
+  '#E11D48',
+  '#0D9488',
+  '#C2410C',
+  '#111111',
+] as const
+
+const DIALOG_CONFETTI = [
+  { tx: '-190px', ty: '-130px', rot: '-210deg', size: 12, color: CONFETTI_PALETTE[0] },
+  { tx: '-135px', ty: '-175px', rot: '185deg', size: 10, color: CONFETTI_PALETTE[1] },
+  { tx: '-75px', ty: '-155px', rot: '-140deg', size: 13, color: CONFETTI_PALETTE[2] },
+  { tx: '-15px', ty: '-185px', rot: '260deg', size: 11, color: CONFETTI_PALETTE[3] },
+  { tx: '55px', ty: '-160px', rot: '195deg', size: 12, color: CONFETTI_PALETTE[4] },
+  { tx: '120px', ty: '-170px', rot: '-235deg', size: 10, color: CONFETTI_PALETTE[5] },
+  { tx: '185px', ty: '-120px', rot: '220deg', size: 13, color: CONFETTI_PALETTE[6] },
+  { tx: '-160px', ty: '-50px', rot: '150deg', size: 9, color: CONFETTI_PALETTE[7] },
+  { tx: '165px', ty: '-45px', rot: '-170deg', size: 9, color: CONFETTI_PALETTE[0] },
+  { tx: '-95px', ty: '-95px', rot: '290deg', size: 11, color: CONFETTI_PALETTE[4] },
+  { tx: '105px', ty: '-90px', rot: '-260deg', size: 11, color: CONFETTI_PALETTE[2] },
+  { tx: '15px', ty: '-120px', rot: '130deg', size: 12, color: CONFETTI_PALETTE[5] },
+] as const
+
+const STAGE_CONFETTI = [
+  ...DIALOG_CONFETTI,
+  { tx: '-260px', ty: '-165px', rot: '-280deg', size: 14, color: CONFETTI_PALETTE[2] },
+  { tx: '260px', ty: '-155px', rot: '280deg', size: 14, color: CONFETTI_PALETTE[3] },
+  { tx: '-220px', ty: '40px', rot: '190deg', size: 11, color: CONFETTI_PALETTE[0] },
+  { tx: '220px', ty: '45px', rot: '-190deg', size: 11, color: CONFETTI_PALETTE[6] },
+  { tx: '-120px', ty: '70px', rot: '-150deg', size: 10, color: CONFETTI_PALETTE[5] },
+  { tx: '120px', ty: '65px', rot: '150deg', size: 10, color: CONFETTI_PALETTE[1] },
+] as const
+
+function GroupConfettiBurst({
+  burstKey,
+  scope,
+}: {
+  burstKey: number
+  scope: 'dialog' | 'stage'
+}) {
+  if (burstKey <= 0) return null
+  const particles = scope === 'stage' ? STAGE_CONFETTI : DIALOG_CONFETTI
+  return (
+    <div
+      key={`${scope}-${burstKey}`}
+      aria-hidden="true"
+      data-confetti-burst={scope}
+      className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+    >
+      <div className="absolute top-1/2 left-1/2">
+        {particles.map((p, idx) => (
+          <span
+            key={idx}
+            className="confetti-piece absolute rounded-xs border-2 border-[#111111]"
+            style={
+              {
+                width: p.size,
+                height: p.size,
+                backgroundColor: p.color,
+                '--tx': p.tx,
+                '--ty': p.ty,
+                '--rot': p.rot,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function runWithViewTransition(fn: () => void) {
   const doc = document as Document & {
     startViewTransition?: (cb: () => void) => unknown
@@ -171,11 +246,15 @@ export function GroupMakerTool({
   const [editingTeamId, setEditingTeamId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
   const [crownTeamId, setCrownTeamId] = useState<string | null>(null)
+  const [dialogBurstKey, setDialogBurstKey] = useState(0)
+  const [stageConfettiKey, setStageConfettiKey] = useState(0)
   const [benchOpen, setBenchOpen] = useState(false)
   const [lastWinningTeamId, setLastWinningTeamId] = useState<string | null>(null)
   const [dealAnim, setDealAnim] = useState<DealAnimationState | null>(null)
 
   const timersRef = useRef<number[]>([])
+  const confettiTimerRef = useRef<number | null>(null)
+  const stageConfettiCounterRef = useRef(0)
   const mutedRef = useRef(muted)
   mutedRef.current = muted
 
@@ -186,17 +265,47 @@ export function GroupMakerTool({
     timersRef.current = []
   }, [])
 
-  useEffect(() => () => clearDealTimers(), [clearDealTimers])
+  const clearStageConfetti = useCallback(() => {
+    if (confettiTimerRef.current !== null) {
+      window.clearTimeout(confettiTimerRef.current)
+      confettiTimerRef.current = null
+    }
+    setStageConfettiKey(0)
+  }, [])
+
+  const triggerStageConfetti = useCallback(() => {
+    if (confettiTimerRef.current !== null) {
+      window.clearTimeout(confettiTimerRef.current)
+    }
+    stageConfettiCounterRef.current += 1
+    setStageConfettiKey(stageConfettiCounterRef.current)
+    confettiTimerRef.current = window.setTimeout(() => {
+      setStageConfettiKey(0)
+      confettiTimerRef.current = null
+    }, 1050)
+  }, [])
+
+  useEffect(
+    () => () => {
+      clearDealTimers()
+      if (confettiTimerRef.current !== null) {
+        window.clearTimeout(confettiTimerRef.current)
+      }
+    },
+    [clearDealTimers],
+  )
 
   useEffect(() => {
     clearDealTimers()
+    clearStageConfetti()
     setDealAnim(null)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setCrownTeamId(null)
+    setDialogBurstKey(0)
     setBenchOpen(false)
     setLastWinningTeamId(null)
-  }, [activeClass.id, clearDealTimers])
+  }, [activeClass.id, clearDealTimers, clearStageConfetti])
 
   const studentById = useMemo(
     () => new Map(activeClass.students.map((s) => [s.id, s])),
@@ -246,6 +355,7 @@ export function GroupMakerTool({
   const triggerDeal = useCallback(() => {
     if (eligible.length === 0) return
     clearDealTimers()
+    clearStageConfetti()
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setLastWinningTeamId(null)
@@ -299,7 +409,7 @@ export function GroupMakerTool({
       }, riffleMs + idx * perCardMs)
       timersRef.current.push(tid)
     })
-  }, [activeClass, clearDealTimers, eligible.length, onUpdateSlot, todayKey])
+  }, [activeClass, clearDealTimers, clearStageConfetti, eligible.length, onUpdateSlot, todayKey])
 
   // Space triggers Deal / Re-Deal (or Skip if animating) when no <dialog> is open
   useEffect(() => {
@@ -685,7 +795,9 @@ export function GroupMakerTool({
           )}
         </section>
       ) : (
-        <section aria-label="Teams Grid" className={`grid gap-5 ${gridColsClass}`}>
+        <div className="relative">
+          <GroupConfettiBurst burstKey={stageConfettiKey} scope="stage" />
+          <section aria-label="Teams Grid" className={`grid gap-5 ${gridColsClass}`}>
           {slot.teams.map((team) => {
             const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
             const isCrowned = lastWinningTeamId === team.id
@@ -967,7 +1079,11 @@ export function GroupMakerTool({
                   <button
                     type="button"
                     disabled={isAnimating}
-                    onClick={() => setCrownTeamId(team.id)}
+                    onClick={() => {
+                      setCrownTeamId(team.id)
+                      setDialogBurstKey((k) => k + 1)
+                      playGroupSound('complete', muted)
+                    }}
                     className={`tactile-press flex min-h-12 w-full items-center justify-center gap-2 rounded-md border-2 border-[#111111] px-4 text-sm font-bold shadow-[3px_3px_0_#111111] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40 ${
                       isCrowned
                         ? 'bg-[#16A34A] text-white'
@@ -984,6 +1100,7 @@ export function GroupMakerTool({
             )
           })}
         </section>
+        </div>
       )}
 
       <NativeDialog
@@ -992,7 +1109,8 @@ export function GroupMakerTool({
         labelledBy="gm-crown-title"
       >
         {crownTeam && (
-          <div className="animate-winner-pop w-[min(92vw,600px)] rounded-xl border-[3px] border-[#111111] bg-white shadow-[8px_8px_0_#111111]">
+          <div className="animate-winner-pop relative w-[min(92vw,600px)] rounded-xl border-[3px] border-[#111111] bg-white shadow-[8px_8px_0_#111111]">
+            <GroupConfettiBurst burstKey={dialogBurstKey} scope="dialog" />
             <div
               className="flex items-center justify-between gap-3 rounded-t-[9px] border-b-[3px] border-[#111111] px-6 py-4"
               style={{
@@ -1071,6 +1189,7 @@ export function GroupMakerTool({
                       )
                       setLastWinningTeamId(crownTeam.id)
                       setCrownTeamId(null)
+                      triggerStageConfetti()
                     }}
                     className="tactile-press flex min-h-16 flex-col items-center justify-center rounded-xl border-[3px] border-[#111111] bg-[#16A34A] text-white shadow-[4px_4px_0_#111111] hover:bg-[#15803D] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
                   >
@@ -1121,6 +1240,7 @@ export function GroupMakerTool({
         }}
         onLoadPreset={(presetId) => {
           clearDealTimers()
+          clearStageConfetti()
           setDealAnim(null)
           setSelectedSwapId(null)
           setEditingTeamId(null)
