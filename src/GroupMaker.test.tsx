@@ -1060,7 +1060,15 @@ describe('<App /> — Group Maker', () => {
 
     // Scale Boat Is Sinking reveal timing to Fast 2s, then verify Skip & Plinko Drop stage
     await user.click(screen.getByRole('button', { name: 'Fast 2s' }))
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
     try {
       fireEvent.click(screen.getByRole('button', { name: /sound the horn/i }))
       expect(
@@ -1070,13 +1078,15 @@ describe('<App /> — Group Maker', () => {
       act(() => {
         vi.advanceTimersByTime(1950)
       })
-      // Celebrate beat holds briefly around 2s, then transitions to Teams Grid
+      // Celebrate beat holds briefly around 2s, then keeps Boat Stage visible alongside Teams Grid
       act(() => {
         vi.advanceTimersByTime(300)
       })
-      expect(
-        screen.queryByRole('region', { name: /the boat is sinking stage/i }),
-      ).not.toBeInTheDocument()
+      const completedBoatStage = screen.getByRole('region', {
+        name: /the boat is sinking stage/i,
+      })
+      expect(completedBoatStage).toBeInTheDocument()
+      expect(within(completedBoatStage).getAllByText('ALL ABOARD!').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByRole('region', { name: /teams grid/i })).toBeInTheDocument()
 
       // Switch to Plinko Drop and verify Skip jumps immediately to Teams Grid

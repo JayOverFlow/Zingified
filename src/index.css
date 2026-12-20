@@ -305,6 +305,60 @@ dialog::backdrop {
   animation: winner-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes boat-wave-drift {
+  0%, 100% {
+    transform: translate3d(-18px, 0, 0);
+  }
+  50% {
+    transform: translate3d(18px, 0, 0);
+  }
+}
+
+@keyframes boat-ship-rock {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(4deg);
+  }
+}
+
+@keyframes boat-board-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translate3d(0, -8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-boat-board-pop {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-boat-wave-drift {
+    animation: boat-wave-drift 3.4s ease-in-out infinite;
+  }
+
+  .animate-boat-wave-drift-slow {
+    animation: boat-wave-drift 5.2s ease-in-out infinite reverse;
+  }
+
+  .animate-boat-ship-rock {
+    animation: boat-ship-rock 2.4s ease-in-out infinite;
+  }
+
+  .animate-boat-board-pop {
+    animation: boat-board-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation-timing-function: linear(
+      0, 0.24 12%, 0.72 28%, 1.08 48%, 1.12 58%, 0.98 76%, 1.02 88%, 1
+    );
+  }
+}
+
 .perspective-1000 {
   perspective: 1000px;
 }
