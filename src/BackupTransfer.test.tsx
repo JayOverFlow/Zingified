@@ -396,7 +396,9 @@ describe('<App /> — Backup & Class File Export/Import, Schema Migrations & Sto
       await user.click(screen.getByRole('button', { name: /group maker/i }))
       const cardDealCard = screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!
       await user.click(within(cardDealCard).getByRole('button', { name: /open stage/i }))
-      expect(screen.getByText('Orbit Crew')).toBeInTheDocument()
+      expect(
+        within(screen.getByRole('region', { name: /teams grid/i })).getByText('Orbit Crew'),
+      ).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: /lesson hooks/i }))
       expect(screen.getByRole('heading', { name: 'Photosynthesis' })).toBeInTheDocument()
     } finally {

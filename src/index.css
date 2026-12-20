@@ -305,6 +305,31 @@ dialog::backdrop {
   animation: winner-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes card-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.9);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-card-pop-in {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-card-pop-in {
+    animation: card-pop-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
 .perspective-1000 {
   perspective: 1000px;
 }

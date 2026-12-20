@@ -77,6 +77,7 @@ import {
   GroupRevealPreview,
   type GroupDealAnimationState,
 } from './groups/GroupModeShared'
+import { CardDealStage } from './groups/CardDealStage'
 
 interface GroupMakerHeaderActionsProps {
   activeClass: Classroom
@@ -511,6 +512,7 @@ export function GroupMakerTool({
       revealedIds: Array.from(revealedSoFar),
       lockedIds: result.lockedKeptIds,
       callout,
+      dealOrder: result.dealOrder,
     })
     playGroupSound('riffle', mutedRef.current)
 
@@ -534,6 +536,7 @@ export function GroupMakerTool({
           revealedIds: Array.from(revealedSoFar),
           lockedIds: result.lockedKeptIds,
           callout,
+          dealOrder: result.dealOrder,
         })
         if (isLast) {
           playGroupSound('complete', mutedRef.current)
@@ -1075,16 +1078,33 @@ export function GroupMakerTool({
             </div>
           )}
 
-          {dealAnim && (
-            <GroupRevealPreview
-              anim={dealAnim}
+          {activeMode === 'card-deal' ? (
+            <CardDealStage
+              anim={dealAnim && dealAnim.mode === 'card-deal' ? dealAnim : null}
               teams={slot.teams}
               eligible={eligible}
               studentById={studentById}
+              lockedByTeam={slot.lockedByTeam}
+              splitMode={slot.mode}
+              teamSize={slot.teamSize}
+              layoutPreview={layoutPreview}
               durationSec={slot.animationDurationSec}
               projectorFocus={projectorFocus}
+              onTriggerDeal={triggerDeal}
               onSkip={skipDealAnimation}
             />
+          ) : (
+            dealAnim && (
+              <GroupRevealPreview
+                anim={dealAnim}
+                teams={slot.teams}
+                eligible={eligible}
+                studentById={studentById}
+                durationSec={slot.animationDurationSec}
+                projectorFocus={projectorFocus}
+                onSkip={skipDealAnimation}
+              />
+            )
           )}
 
           {!hideTeamsDuringPreview &&

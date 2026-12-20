@@ -25,6 +25,7 @@ export interface GroupDealAnimationState {
   revealedIds: string[]
   lockedIds: string[]
   callout: string
+  dealOrder?: { studentId: string; teamIndex: number }[]
 }
 
 export function GroupModeThumb({ mode }: { mode: GroupRevealModeId }) {

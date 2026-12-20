@@ -243,7 +243,7 @@ describe('<App /> — Group Maker', () => {
     expect(within(skipBtn).queryByText('Space')).not.toBeInTheDocument()
     skipBtn.blur()
     await user.keyboard(' ')
-    expect(within(setup).getByRole('button', { name: /dealing 0\/7 · skip/i })).toBeInTheDocument()
+    expect(within(setup).getByRole('button', { name: /dealing \d+\/7 · skip/i })).toBeInTheDocument()
     await user.click(skipBtn)
 
     // Teams Grid appears with Numbered names, 7 eligible students, NO per-Student +1 buttons
@@ -321,8 +321,9 @@ describe('<App /> — Group Maker', () => {
       fireEvent.click(screen.getByRole('button', { name: /dealing 2\/4 · skip/i }))
       expect(screen.queryByRole('button', { name: /skip/i })).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: /shuffle & deal/i })).toBeInTheDocument()
+      const gridAfterSkip = screen.getByRole('region', { name: /teams grid/i })
       for (const s of makeStudents(4)) {
-        expect(screen.getByText(s.name)).toBeInTheDocument()
+        expect(within(gridAfterSkip).getByText(s.name)).toBeInTheDocument()
       }
       expect(createOscillator).toHaveBeenCalled()
 
@@ -351,8 +352,9 @@ describe('<App /> — Group Maker', () => {
       )
       fireEvent.click(screen.getByRole('button', { name: /shuffle & deal/i }))
       expect(screen.queryByRole('button', { name: /dealing/i })).not.toBeInTheDocument()
+      const gridReduced = screen.getByRole('region', { name: /teams grid/i })
       for (const s of makeStudents(4)) {
-        expect(screen.getByText(s.name)).toBeInTheDocument()
+        expect(within(gridReduced).getByText(s.name)).toBeInTheDocument()
       }
     } finally {
       vi.useRealTimers()
