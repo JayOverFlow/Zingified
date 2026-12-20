@@ -1,6 +1,5 @@
 import { useId } from 'react'
 import {
-  Anchor,
   FastForward,
   Lock,
   Minus,
@@ -339,8 +338,8 @@ export function AnimationDurationControl({
 }
 
 /**
- * Lightweight placeholder reveal stages for Boat Is Sinking and Plinko Drop
- * (until dedicated tickets #55 and #57 land), plus compact Card Deal progress bar.
+ * Lightweight placeholder reveal stage for Plinko Drop (until #57 lands),
+ * plus compact Card Deal progress bar.
  */
 export function GroupRevealPreview({
   anim,
@@ -388,114 +387,6 @@ export function GroupRevealPreview({
           <FastForward className="h-4 w-4" aria-hidden="true" />
           {anim.phase === 'celebrating' ? 'Show Teams Now' : 'Skip'}
         </button>
-      </section>
-    )
-  }
-
-  if (anim.mode === 'boat-sinking') {
-    return (
-      <section
-        aria-label="The Boat Is Sinking stage"
-        className="overflow-hidden rounded-2xl border-[3px] border-[#111111] bg-[#EFF6FF] shadow-[6px_6px_0_#111111]"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#111111] bg-[#2563EB] px-5 py-3.5 text-white">
-          <div className="flex items-center gap-2.5">
-            <Anchor className="h-6 w-6 shrink-0" aria-hidden="true" />
-            <div>
-              <div className="font-mono-num text-xs font-extrabold tracking-wider text-[#DBEAFE] uppercase">
-                The Boat Is Sinking · {durationSec}s
-              </div>
-              <h3
-                className={
-                  projectorFocus
-                    ? 'text-3xl font-extrabold uppercase'
-                    : 'text-xl font-extrabold uppercase'
-                }
-              >
-                {anim.phase === 'celebrating' ? 'ALL ABOARD!' : anim.callout}
-              </h3>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onSkip}
-            className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-          >
-            <FastForward className="h-4 w-4" aria-hidden="true" />
-            {anim.phase === 'celebrating' ? 'Show Teams Now' : 'Skip'}
-          </button>
-        </div>
-
-        <div className="border-b-[3px] border-[#111111] bg-[#DBEAFE] px-5 py-4">
-          <div className="mb-2 flex items-center justify-between font-mono-num text-xs font-extrabold text-[#1E3A8A] uppercase">
-            <span>Open Waves ({unrevealed.length} scrambling)</span>
-            <span>
-              {anim.revealedIds.length} / {eligible.length} aboard
-            </span>
-          </div>
-          {unrevealed.length === 0 ? (
-            <div className="flex min-h-16 items-center justify-center rounded-xl border-2 border-dashed border-[#2563EB] bg-white/80 font-mono-num text-base font-extrabold text-[#16A34A] uppercase">
-              Everyone made it aboard! Zero eliminations.
-            </div>
-          ) : (
-            <div className="flex min-h-16 flex-wrap items-center gap-2">
-              {unrevealed.map((s) => (
-                <span
-                  key={s.id}
-                  className="inline-flex items-center gap-2 rounded-full border-2 border-[#111111] bg-white px-3 py-1.5 text-sm font-bold shadow-[2px_2px_0_#111111]"
-                >
-                  <DoodleAvatar avatar={s.avatar} size={26} />
-                  <span>{s.name}</span>
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
-          {teams.map((team) => {
-            const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
-            const aboard = team.memberIds.filter((id) => revealedSet.has(id))
-            return (
-              <div
-                key={team.id}
-                className="flex flex-col rounded-t-xl rounded-b-3xl border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111]"
-              >
-                <div
-                  className="flex items-center justify-between rounded-t-[9px] border-b-[3px] border-[#111111] px-3 py-2 text-xs font-extrabold uppercase"
-                  style={{ backgroundColor: palette.bg, color: palette.ink }}
-                >
-                  <span className="truncate">{team.name}</span>
-                  <span className="font-mono-num">
-                    {aboard.length}/{team.memberIds.length}
-                  </span>
-                </div>
-                <div className="flex min-h-20 flex-wrap content-start gap-1.5 p-2.5">
-                  {aboard.map((sid) => {
-                    const st = studentById.get(sid)
-                    if (!st) return null
-                    const isLocked = lockedSet.has(sid)
-                    return (
-                      <span
-                        key={sid}
-                        className="animate-card-land inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#F7F5EE] px-2.5 py-1 text-xs font-bold"
-                      >
-                        <DoodleAvatar avatar={st.avatar} size={20} />
-                        <span>{st.name}</span>
-                        {isLocked && (
-                          <Lock
-                            className="h-3 w-3 text-[#2563EB]"
-                            aria-label="Locked"
-                          />
-                        )}
-                      </span>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
-        </div>
       </section>
     )
   }
