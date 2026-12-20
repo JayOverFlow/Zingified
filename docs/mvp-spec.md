@@ -80,7 +80,7 @@ From [Which Cross-Tool flows belong in the MVP?](https://github.com/JayOverFlow/
 
   Marking the Student Present or Late reverses this. Nothing reshuffles automatically.
 - **Mini-Timer Pill is global.** There is one app-wide countdown. The Pill persists across Tool and Class switches, rings wherever the Teacher is, and sits above full-stage overlays (Hooks Theater, Top 5 Stage). It is not persisted, so a reload loses it.
-- **Keyboard shortcuts:** only `M` (mute), `Space` (primary action of the active Tool or dialog), and `Esc` (close a dialog or overlay). Every other action is an on-screen button.
+- **Keyboard shortcuts:** only `M` (mute), `Space` (primary action of the active Tool or dialog, except Group Maker which is button-only), and `Esc` (close a dialog or overlay). Every other action is an on-screen button.
 - **Sound:** sound is part of the experience, behind a global mute.
 
 **Out of MVP:**
@@ -148,30 +148,38 @@ Decided in [Which Name Picker skins and fairness rules should be in the MVP?](ht
 
 ### Group Maker
 
-Decided in [How should Group Maker look and behave?](https://github.com/JayOverFlow/Zingified/issues/8). Prototype: [`prototype/group-maker`](https://github.com/JayOverFlow/Zingified/blob/prototype/group-maker/src/prototype/VariantD.tsx) (`VariantD`, commit `b0d6bbe`).
+Decided in [How should Group Maker look and behave?](https://github.com/JayOverFlow/Zingified/issues/8) and [Group Maker overhaul: Modes, The Boat Is Sinking, Plinko Drop, Projector Focus, and Crown confetti](https://github.com/JayOverFlow/Zingified/issues/49).
 
-- **Deal Setup strip** (compact, at the top):
-  - a `By # of Teams` / `By Team Size` toggle
-  - a `- / +` stepper with a preview of how the remainder is balanced
-  - a team-name theme: `Wild Animals`, `Space Crew`, `Snack Squad`, or `Numbered`, plus **Reroll All**
-  - the primary **`Shuffle & Deal`** (`Space`). It reads `Re-Deal (Keep N Locked)` when any Students are locked.
-- **Card Deal:**
-  - Cards deal round-robin directly into the team zones, with deal sounds. There is no "Table Ready" bar.
-  - An inline `Dealing N/M · Skip` button shows while the deal animates.
-  - Respects reduced motion.
-- **Team headers:** inline rename and a per-team name reroll.
-- **Groups Grid:**
+- **Two-step Mode workflow:**
+  - Lands on a **3-Mode grid** (**Card Deal**, **The Boat Is Sinking**, and **Plinko Drop**), each with a per-Class **`Set Default`** star and **`Open Stage`**.
+  - Inside a stage, **`← All 3 Modes`** returns to the grid while preserving current teams, group scores, Student locks, captains, keep-apart pairs, rules, and saved presets. Returning from another Tool opens the 3-Mode grid with existing stage state preserved.
+- **Three Modes** (all animate the exact balanced output of `dealTeams`, respecting locks, keep-apart pairs, and balanced remainders, with an inline `Skip` button and `prefers-reduced-motion` static fallback):
+  1. **Card Deal** (initial default): central deck deals cards into surrounding team zones.
+  2. **The Boat Is Sinking:** choppy cobalt waves scramble every eligible Student aboard color-coded lifeboats (`GROUP YOURSELVES INTO N!` / `N LIFEBOATS!`) with zero eliminations and locked Students pre-seated.
+  3. **Plinko Drop:** staggered wave of Students drops down an arcade pegboard into colored team bins with locked Students pre-seated.
+- **Deal Setup command strip** (at the top of any stage, hidden in **Projector Focus**):
+  - a `By # of Teams` / `By Team Size` split toggle (distinct from **Mode**)
+  - a `- / +` stepper with a live remainder-balance preview
+  - a team-name theme (`Wild Animals`, `Space Crew`, `Snack Squad`, or `Numbered`), plus **`Reroll All`**
+  - an **Animation Duration** (`2s–10s`) control (`Fast 2s`, `Normal 4s`, `Suspense 6s`, `Drama 9s` presets plus `-` / slider / `+`), persisted per Class across reloads
+  - a button-only primary CTA (e.g., `Shuffle & Deal` / `Re-Deal (Keep N Locked)` / `Skip`). There is **no `Space` keyboard shortcut** in Group Maker so accidental keypresses never reshuffle teams.
+- **Projector Focus:**
+  - Header toggle shown only while inside a **Mode** stage (hidden on the 3-Mode grid) and automatically turned off when returning to the grid or switching Tools.
+  - Hides Deal Setup, `Saved` & `Rules` header buttons, and per-card editing chrome (rename, per-team reroll, swap, lock toggles, captain reassign) while expanding the stage and Teams Grid for back-row readability.
+  - Preserves live `+N`/`-1` group scoring, `Crown Final Winner`, and a compact header `Shuffle & Deal` (or `Skip` while animating) button alongside `Exit Focus`.
+- **Team headers & Groups Grid:**
+  - inline rename and per-team name reroll (when Focus is off)
   - full width and readable from the back row, with **no per-Student `+1`**
   - **click-to-swap:** click a Student to pick them up, then click another Student or `+ Move here`. Uses a View Transition where supported.
   - a **Lock** toggle on each Student keeps them in their team across re-deals
 - **Scoring has two stages:**
-  - **Group score:** a live per-team `group pts` counter with a `LEAD` badge on the highest score above 0, and a one-tap `+N` (step `+1`/`+2`/`+3`/`+5`, chosen on the status line). The status line also has `-1` undo and `Reset Scores`. Group scores never become Points automatically.
-  - **`Crown Final Winner`:** in each team's footer. It opens a `<dialog>` showing the team's score, its present members, and **`+1` / `+2` / `+3` / `+5` Each** buttons. There are no award shortcuts. Each present member receives one Point award.
+  - **Group score:** a live per-team `group pts` counter with a `LEAD` badge on the highest score above 0, and a one-tap `+N` (step `+1`/`+2`/`+3`/`+5`, chosen on the command strip). The command strip also has `-1` undo and `Reset Scores`. Group scores never become Points automatically.
+  - **`Crown Final Winner`:** in each team's footer. It opens a `<dialog>` showing the team's score, its present members, and **`+1` / `+2` / `+3` / `+5` Each** buttons. Opening the dialog plays a completion fanfare (when unmuted) and fires a geometric, **zero-yellow** confetti burst; confirming `+N Each` awards one Point per present member via the shared Point-award pipeline (preserving Undo) and fires a second stage-wide geometric, zero-yellow confetti burst over the Teams Grid. Both bursts respect `prefers-reduced-motion`.
 - **Modals** (there is no side rail):
-  - **`Rules`** (header): `Skip Absent Students` (on by default; Late Students stay eligible), `Pick Team Captain`, and `Keep-Apart Pairs`.
-  - **`Saved`** (header): save, load, and delete grouping presets for the Class.
-  - **`Absent & Bench`** (status-line pill): the Absent list, with bench and return controls.
-- **Slot:** `{ mode, teamCount, teamSize, nameTheme, skipAbsent, pickCaptains, excludedIds, lockedByTeam, keepApartPairs, teams: [{ id, name, colorIndex, memberIds, captainId, score }], savedPresets }`.
+  - **`Rules`** (header, hidden in Projector Focus): `Skip Absent Students` (on by default; Late Students stay eligible), `Pick Team Captain`, and `Keep-Apart Pairs`.
+  - **`Saved`** (header, hidden in Projector Focus): save, load, and delete grouping presets for the Class.
+  - **`Absent & Bench`** (command-strip pill): the Absent list, with bench and return controls.
+- **Slot:** `{ defaultMode, animationDurationSec, mode, teamCount, teamSize, nameTheme, skipAbsent, pickCaptains, excludedIds, lockedByTeam, keepApartPairs, teams: [{ id, name, colorIndex, memberIds, captainId, score }], savedPresets }`.
 
 ### Timer
 

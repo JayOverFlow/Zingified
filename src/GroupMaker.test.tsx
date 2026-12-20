@@ -58,7 +58,7 @@ function seedClass(students: Student[], options?: { absentIds?: string[]; lateId
 }
 
 describe('<App /> — Group Maker', () => {
-  it('supports Deal Setup (By # of Teams / By Team Size, stepper with remainder preview, 4 name themes, Space & Shuffle & Deal) with zero per-Student +1 buttons', async () => {
+  it('supports Deal Setup (By # of Teams / By Team Size, stepper with remainder preview, 4 name themes, button-only Shuffle & Deal with no Space shortcut) with zero per-Student +1 buttons', async () => {
     const user = userEvent.setup()
 
     // First-run: switching to Group Maker with no Classes prompts to create one
@@ -98,10 +98,22 @@ describe('<App /> — Group Maker', () => {
     await user.selectOptions(themeSelect, 'classic')
     themeSelect.blur()
 
-    // Trigger deal via Space key (no dialog open), then Space again to skip card animation
+    // No Space badge or Space keyboard shortcut in Group Maker
+    expect(screen.queryByText('Space')).not.toBeInTheDocument()
+    await user.keyboard(' ')
+    expect(within(setup).queryByRole('button', { name: /dealing/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /ready to deal 2 teams/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Team 1' })).not.toBeInTheDocument()
+
+    // Trigger deal via Shuffle & Deal button, blur focus so global Space is tested, verify Space does not skip, then click Skip
+    await user.click(within(setup).getByRole('button', { name: /shuffle & deal/i }))
+    const skipBtn = within(setup).getByRole('button', { name: /dealing 0\/7 · skip/i })
+    expect(skipBtn).toBeInTheDocument()
+    expect(within(skipBtn).queryByText('Space')).not.toBeInTheDocument()
+    skipBtn.blur()
     await user.keyboard(' ')
     expect(within(setup).getByRole('button', { name: /dealing 0\/7 · skip/i })).toBeInTheDocument()
-    await user.keyboard(' ')
+    await user.click(skipBtn)
 
     // Teams Grid appears with Numbered names, 7 eligible students, NO per-Student +1 buttons
     const grid = screen.getByRole('region', { name: /teams grid/i })
