@@ -1,5 +1,5 @@
 import { isAvatarId } from './avatars'
-import { sanitizeHooks } from './hooks'
+import { sanitizeCustomSubjects, sanitizeHooks } from './hooks'
 import {
   CURRENT_SCHEMA_VERSION,
   STORAGE_KEY,
@@ -19,6 +19,7 @@ export function createEmptyDocument(): ZingifiedDocument {
       muted: false,
       lastSelectedClassId: null,
       lastBackupAt: null,
+      customSubjects: [],
     },
   }
 }
@@ -212,6 +213,7 @@ export function tryMigrateDocument(raw: unknown): MigrateResult {
           typeof rawSettings.lastBackupAt === 'string'
             ? rawSettings.lastBackupAt
             : null,
+        customSubjects: sanitizeCustomSubjects(rawSettings.customSubjects),
       },
     },
   }

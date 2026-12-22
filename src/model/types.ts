@@ -122,6 +122,7 @@ export interface AppSettings {
   muted: boolean
   lastSelectedClassId: string | null
   lastBackupAt: string | null
+  customSubjects?: string[]
 }
 
 export type HookFormat = 'mystery-zoom' | 'emoji-rebus' | 'clue-drop' | 'odd-wyr'
@@ -138,13 +139,7 @@ export type MysteryZoomImageSource =
 
 export type MysteryZoomMode = 'both' | 'zoom' | 'pixelate'
 
-export type HookSubject =
-  | 'Science'
-  | 'Math'
-  | 'History'
-  | 'English'
-  | 'Geography'
-  | 'General'
+export type HookSubject = string
 
 export interface HookBase {
   id: string

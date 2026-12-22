@@ -21,11 +21,14 @@ import { DialogFrame, NativeDialog } from './NativeDialog'
 
 interface HooksToolProps {
   hooks: HookRecord[]
+  customSubjects: string[]
   activeClass: Classroom | null
   muted: boolean
   wizardRequestKey: number
   imageStorageWarning: string | null
   onDismissStorageWarning: () => void
+  onAddCustomSubject: (name: string) => { ok: true; subject: string } | { ok: false; error: string }
+  onDeleteCustomSubject: (name: string) => void
   onSaveHook: (
     draft: HookDraft,
     editingId: string | null,
@@ -87,11 +90,14 @@ function renderSpoilerFreePreview(hook: HookRecord, isImageMissing: boolean) {
 
 export function HooksTool({
   hooks,
+  customSubjects,
   activeClass,
   muted,
   wizardRequestKey,
   imageStorageWarning,
   onDismissStorageWarning,
+  onAddCustomSubject,
+  onDeleteCustomSubject,
   onSaveHook,
   onDuplicateHook,
   onDeleteHook,
@@ -414,8 +420,11 @@ export function HooksTool({
         open={wizardOpen}
         editingHook={editingHook}
         initialFormat={wizardFormat}
+        customSubjects={customSubjects}
         muted={muted}
         onClose={() => setWizardOpen(false)}
+        onAddCustomSubject={onAddCustomSubject}
+        onDeleteCustomSubject={onDeleteCustomSubject}
         onSave={async (draft, editingId, playNow, pendingBlob) => {
           const saved = await onSaveHook(draft, editingId, pendingBlob)
           if (!saved) {

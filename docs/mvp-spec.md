@@ -23,7 +23,7 @@ From [What is the local-first data model, and how do export/import work?](https:
 
 - A **Student** belongs to exactly one **Class**. The same child in two Classes is two Students.
 - **Hooks** are a Teacher-wide library, playable in any Class.
-- **Global settings:** mute, last-selected Class, and the last-backup timestamp.
+- **Global settings (`AppSettings`):** mute, last-selected Class, the last-backup timestamp, and custom Hook Subjects (extending the 8 Philippine K-12 default Subjects: `Filipino`, `English`, `Mathematics`, `Science`, `Araling Panlipunan`, `MAPEH`, `Values Education`, `TLE`).
 - A **Class** is just a name.
 
 ### Records
@@ -68,7 +68,7 @@ General rules:
 From [Which Cross-Tool flows belong in the MVP?](https://github.com/JayOverFlow/Zingified/issues/14).
 
 - **Point rules:** Points are awarded by the Teacher by hand in one tap. They are never negative and never automatic.
-- **One Point-award pipeline.** Every award goes through the same path: Name Picker Winner Spotlight, Group Maker `Crown Final Winner`, the Lesson Hooks First Guesser strip, the Leaderboard Teacher Deck, and the Roster `+1` stamp. The path is:
+- **One Point-award pipeline.** Every award goes through the same path: Name Picker Winner Spotlight, Group Maker `Crown Final Winner`, the Lesson Hooks Award Points modal, the Leaderboard Teacher Deck, and the Roster `+1` stamp. The path is:
   1. Append to the Class's `pointAwards`.
   2. Play a tiered chime.
   3. Show the bottom-right **Celebration Toast** (`+N · Name`, Undo + Close, no totals or rank).
@@ -76,7 +76,7 @@ From [Which Cross-Tool flows belong in the MVP?](https://github.com/JayOverFlow/
 - **Attendance is live across Tools.** When a Student is marked Absent mid-lesson:
   - Name Picker drops them from the live pool.
   - Group Maker keeps dealt teams as they are but greys the Student out and excludes them from `Crown Final Winner`.
-  - The Hooks First Guesser strip hides them.
+  - The Hooks Award Points modal hides them.
 
   Marking the Student Present or Late reverses this. Nothing reshuffles automatically.
 - **Mini-Timer Pill is global.** There is one app-wide countdown. The Pill persists across Tool and Class switches, rings wherever the Teacher is, and sits above full-stage overlays (Hooks Theater, Top 5 Stage). It is not persisted, so a reload loses it.
@@ -245,10 +245,10 @@ Decided in [How should Lesson Hooks be authored and played?](https://github.com/
 
 - **Four formats:**
   - **Mystery Zoom:** `<canvas>` zoom-out and/or pixelation over 3–5 steps (`Zoom + Pixelate`, `Zoom Only`, or `Pixelate Only`), with a clickable focal point. The image is a built-in scene or a local upload. Shape: `image: { kind: "scene", sceneId } | { kind: "upload", imageId }`, plus `zoomMode`, `focalX`, and `focalY`.
-  - **Emoji Rebus:** 2–6 emoji tiles shown `One-by-one` or `All-at-once`, from a curated bank or custom entry, with an optional bonus hint.
+  - **Emoji Rebus:** 2–6 emoji tiles shown `One-by-one` or `All-at-once`, from a curated 48-emoji bank or custom entry, with an optional bonus hint.
   - **Clue Drop:** 2–5 clues ordered vague → obvious, with keyboard-accessible reordering.
   - **Odd One Out / Would You Rather:**
-    - Odd One Out has 4 tiles with click-to-eliminate. The Reveal highlights the odd tile with a `whyNote`.
+    - Odd One Out has 4 tiles with click-to-eliminate. On Reveal, the highlighted odd tile and `whyNote` sit behind the `Show Hook` toggle so the pure Lesson Title poster stays clean by default.
     - Would You Rather has 2 split debate cards with a 1-tap tally.
 - **Image uploads** (Mystery Zoom):
   - **Limits:** any `image/*` up to **25 MB**. Animated GIFs use their first frame.
@@ -260,17 +260,17 @@ Decided in [How should Lesson Hooks be authored and played?](https://github.com/
   - a searchable card grid, filterable by format (`All` + 4 format chips with counts), with a Subject badge, the step count, and a spoiler-free preview. Lesson Titles are always visible; there is no Spoiler Shield.
   - per-card `Play Hook`, `Edit`, `Duplicate`, and `Delete`
 - **Authoring** (a 3-step `<dialog>` wizard with `aria-current="step"` and focus moved to each step's heading):
-  1. **Format:** format radio cards, the Subject, a spoiler-free card label, and `Fill starter example`.
+  1. **Format:** format radio cards, the Subject (8 Philippine K-12 defaults plus custom Subjects), a spoiler-free card label, and `Fill starter example`.
   2. **Teaser Content:** the editor for the chosen format.
   3. **Secret Reveal:** the required Lesson Title, an optional 1-line intro, a preview, and `Save to Library` / `Save & Play Now`.
 - **Play:**
-  - a **Full-Stage Theater** with progress pips. `Space` advances; Back and Exit are buttons (`Esc` also exits). There is no Skip to Reveal.
-  - a **"Guess the Lesson!"** suspense beat before the Reveal
-  - the **Reveal:** geometric confetti, a stamp-slam Lesson Title card, the optional intro, and a fanfare
-- **First Guesser strip** (inside the Reveal):
-  - filterable chips of the active Class's present Students
-  - `Good Try +1` / `First Guesser +2` / `Brilliant +3`
-  - no totals shown
+  - a **Full-Stage Theater** with circular progress pips and a reveal sparkle pip. `Space` advances; Back, `Reveal`, and Exit are buttons (`Esc` also exits).
+  - a **"Guess the Lesson!"** suspense beat followed by a brief drumroll beat before the Reveal (respecting `prefers-reduced-motion`)
+  - the **Reveal:** geometric confetti, a stamp-slam Lesson Title card, the optional intro, a fanfare, and a `Show Hook` toggle that holds the clues in place—including Odd One Out tiles and `whyNote`—keeping the pure Lesson Title poster clean by default
+- **Award Points modal** (opened from the Reveal transport bar):
+  - a native `<dialog>` that keeps the Roster hidden until the Teacher searches by name
+  - searches the active Class's present and Late Students (hiding Absent live) with `+1` / `+2` / `+3` buttons and no totals shown
+  - a scrollable footer listing awards given this round, kept in sync with Celebration Toast **Undo**
 
 ## Out of scope
 
@@ -279,7 +279,7 @@ Decided in [How should Lesson Hooks be authored and played?](https://github.com/
 - Phone layout.
 - Negative Points or deductions.
 - Other classroom Tools (noise meter, seating chart, …).
-- Leaderboard Hide Board, Hooks Spoiler Shield, Hooks Skip to Reveal, and Timer Reset (removed when this spec was written).
+- Leaderboard Hide Board, Hooks Spoiler Shield, and Timer Reset (removed when this spec was written).
 
 ## Open questions
 

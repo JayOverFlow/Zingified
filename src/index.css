@@ -360,6 +360,50 @@ dialog::backdrop {
   }
 }
 
+@keyframes drumstick-hit-left {
+  0%, 100% {
+    transform: rotate(-28deg);
+  }
+  42% {
+    transform: rotate(9deg);
+  }
+  58% {
+    transform: rotate(-6deg);
+  }
+}
+
+@keyframes drumstick-hit-right {
+  0%, 100% {
+    transform: rotate(28deg);
+  }
+  42% {
+    transform: rotate(-9deg);
+  }
+  58% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes snare-thump {
+  0%, 100% {
+    transform: translateY(0) scaleX(1) scaleY(1);
+  }
+  50% {
+    transform: translateY(2.5px) scaleX(1.02) scaleY(0.98);
+  }
+}
+
+@keyframes drum-impact-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
 .animate-card-pop-in,
 .animate-plinko-land,
 .animate-boat-board-pop {
@@ -395,6 +439,31 @@ dialog::backdrop {
     animation-timing-function: linear(
       0, 0.24 12%, 0.72 28%, 1.08 48%, 1.12 58%, 0.98 76%, 1.02 88%, 1
     );
+  }
+
+  .animate-drumstick-left {
+    transform-origin: 48px 58px;
+    animation: drumstick-hit-left 0.16s ease-in-out infinite;
+  }
+
+  .animate-drumstick-right {
+    transform-origin: 272px 58px;
+    animation: drumstick-hit-right 0.16s ease-in-out -0.08s infinite;
+  }
+
+  .animate-snare-thump {
+    transform-origin: 160px 150px;
+    animation: snare-thump 0.08s ease-in-out infinite;
+  }
+
+  .animate-drum-impact {
+    transform-origin: 160px 104px;
+    animation: drum-impact-ring 0.32s ease-out infinite;
+  }
+
+  .animate-drum-impact-delayed {
+    transform-origin: 160px 104px;
+    animation: drum-impact-ring 0.32s ease-out -0.16s infinite;
   }
 }
 

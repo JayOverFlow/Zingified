@@ -16,6 +16,7 @@ import {
   updateRosterToolSlot,
 } from './model/classroom'
 import {
+  addCustomSubject,
   duplicateHookRecord,
   getHookUploadImageId,
   getReferencedImageIds,
@@ -472,6 +473,31 @@ export default function App() {
     })
   }
 
+  const handleAddCustomSubject = (
+    rawName: string,
+  ): { ok: true; subject: string } | { ok: false; error: string } => {
+    const res = addCustomSubject(rawName, doc.settings.customSubjects ?? [])
+    if (!res.ok) return res
+    updateDoc((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        customSubjects: res.nextCustomSubjects,
+      },
+    }))
+    return { ok: true, subject: res.subject }
+  }
+
+  const deleteCustomSubject = (name: string) => {
+    updateDoc((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        customSubjects: (prev.settings.customSubjects ?? []).filter((s) => s !== name),
+      },
+    }))
+  }
+
   const deleteHook = (hookId: string) => {
     const target = doc.hooks.find((h) => h.id === hookId)
     const oldImageId = getHookUploadImageId(target ?? null)
@@ -680,11 +706,14 @@ export default function App() {
         {activeTool === 'hooks' ? (
           <HooksTool
             hooks={doc.hooks}
+            customSubjects={doc.settings.customSubjects ?? []}
             activeClass={activeClass}
             muted={doc.settings.muted}
             wizardRequestKey={hooksWizardKey}
             imageStorageWarning={imageStorageWarning}
             onDismissStorageWarning={() => setImageStorageWarning(null)}
+            onAddCustomSubject={handleAddCustomSubject}
+            onDeleteCustomSubject={deleteCustomSubject}
             onSaveHook={saveHook}
             onDuplicateHook={duplicateHook}
             onDeleteHook={deleteHook}
