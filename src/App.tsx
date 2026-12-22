@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { MotionConfig } from 'motion/react'
 import { Plus, RotateCcw, Sparkles } from 'lucide-react'
 import { AVATAR_OPTIONS } from './model/avatars'
@@ -99,6 +99,11 @@ export default function App() {
   const [projectorFocus, setProjectorFocus] = useState(false)
   const [pickerStageOpen, setPickerStageOpen] = useState(false)
   const [pickerProjectorFocus, setPickerProjectorFocus] = useState(false)
+  const [groupStageOpen, setGroupStageOpen] = useState(false)
+  const [groupProjectorFocus, setGroupProjectorFocus] = useState(false)
+  const [groupAnimating, setGroupAnimating] = useState(false)
+  const [groupCanDeal, setGroupCanDeal] = useState(false)
+  const groupPrimaryActionRef = useRef<(() => void) | null>(null)
   const [stageOpen, setStageOpen] = useState(false)
   const [rulesOpen, setRulesOpen] = useState(false)
   const [savedOpen, setSavedOpen] = useState(false)
@@ -184,6 +189,11 @@ export default function App() {
     if (activeTool !== 'groups') {
       setRulesOpen(false)
       setSavedOpen(false)
+      setGroupStageOpen(false)
+      setGroupProjectorFocus(false)
+      setGroupAnimating(false)
+      setGroupCanDeal(false)
+      groupPrimaryActionRef.current = null
     }
     if (activeTool !== 'picker') {
       setPickerStageOpen(false)
@@ -560,6 +570,18 @@ export default function App() {
     return { ok: true, className: res.classroom.name }
   }
 
+  const handleGroupStageOpenChange = useCallback((open: boolean) => {
+    setGroupStageOpen(open)
+    if (!open) setGroupProjectorFocus(false)
+  }, [])
+
+  const handleRegisterGroupPrimaryAction = useCallback(
+    (action: (() => void) | null) => {
+      groupPrimaryActionRef.current = action
+    },
+    [],
+  )
+
   const backupNudgeDays = getBackupOverdueDays(doc.settings.lastBackupAt)
 
   return (
@@ -641,8 +663,16 @@ export default function App() {
           ) : activeTool === 'groups' && activeClass ? (
             <GroupMakerHeaderActions
               activeClass={activeClass}
+              stageOpen={groupStageOpen}
+              projectorFocus={groupProjectorFocus}
+              isAnimating={groupAnimating}
+              canDeal={groupCanDeal}
               onOpenSaved={() => setSavedOpen(true)}
               onOpenRules={() => setRulesOpen(true)}
+              onToggleProjectorFocus={() =>
+                setGroupProjectorFocus((v) => !v)
+              }
+              onPrimaryAction={() => groupPrimaryActionRef.current?.()}
             />
           ) : undefined
         }
@@ -725,10 +755,15 @@ export default function App() {
           <GroupMakerTool
             activeClass={activeClass}
             muted={doc.settings.muted}
+            projectorFocus={groupProjectorFocus}
             rulesOpen={rulesOpen}
             savedOpen={savedOpen}
             onCloseRules={() => setRulesOpen(false)}
             onCloseSaved={() => setSavedOpen(false)}
+            onStageOpenChange={handleGroupStageOpenChange}
+            onAnimatingChange={setGroupAnimating}
+            onCanDealChange={setGroupCanDeal}
+            onRegisterPrimaryAction={handleRegisterGroupPrimaryAction}
             onUpdateSlot={updateGroupSlot}
             onAwardTeamPoints={awardTeamPoints}
           />

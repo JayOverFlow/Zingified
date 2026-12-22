@@ -1,14 +1,30 @@
 import { getLocalDateKey, getStudentStatus } from './classroom'
+import {
+  DEFAULT_SUSPENSE_DURATION_SEC,
+  MAX_SUSPENSE_DURATION_SEC,
+  MIN_SUSPENSE_DURATION_SEC,
+  SUSPENSE_DURATION_PRESETS,
+  clampSuspenseDuration,
+} from './picker'
 import { createId } from './storage'
 import type {
   Classroom,
   GroupMakerToolSlot,
   GroupMode,
   GroupNameTheme,
+  GroupRevealModeId,
   GroupSavedPreset,
   GroupTeam,
   Student,
 } from './types'
+
+export {
+  DEFAULT_SUSPENSE_DURATION_SEC,
+  MAX_SUSPENSE_DURATION_SEC,
+  MIN_SUSPENSE_DURATION_SEC,
+  SUSPENSE_DURATION_PRESETS,
+  clampSuspenseDuration,
+}
 
 export interface TeamPalette {
   bg: string
@@ -96,7 +112,70 @@ const THEME_NAMES: Record<GroupNameTheme, readonly string[]> = {
 }
 
 const VALID_MODES: readonly GroupMode[] = ['byTeams', 'bySize']
+const VALID_REVEAL_MODES: readonly GroupRevealModeId[] = [
+  'card-deal',
+  'boat-sinking',
+  'plinko-drop',
+]
+export const DEFAULT_GROUP_REVEAL_MODE: GroupRevealModeId = 'card-deal'
+
+export interface GroupModeMeta {
+  id: GroupRevealModeId
+  name: string
+  shortName: string
+  vibeTag: string
+  tagline: string
+  ctaLabel: string
+  accentHex: string
+  tintHex: string
+}
+
+export const GROUP_MAKER_MODES: readonly GroupModeMeta[] = [
+  {
+    id: 'card-deal',
+    name: 'Card Deal',
+    shortName: 'Cards',
+    vibeTag: 'Classic Table',
+    tagline: 'Deal Students round-robin into team zones with crisp card snaps.',
+    ctaLabel: 'Shuffle & Deal',
+    accentHex: '#2563EB',
+    tintHex: '#EFF6FF',
+  },
+  {
+    id: 'boat-sinking',
+    name: 'The Boat Is Sinking',
+    shortName: 'Lifeboats',
+    vibeTag: 'Wave Scramble',
+    tagline:
+      'Choppy cobalt wave scramble into balanced color-coded lifeboats — zero eliminations.',
+    ctaLabel: 'Sound the Horn',
+    accentHex: '#0D9488',
+    tintHex: '#F0FDFA',
+  },
+  {
+    id: 'plinko-drop',
+    name: 'Plinko Drop',
+    shortName: 'Plinko',
+    vibeTag: 'Arcade Pegs',
+    tagline:
+      'Staggered wave of avatars bouncing down arcade pegs into colored team bins.',
+    ctaLabel: 'Drop the Wave',
+    accentHex: '#7C3AED',
+    tintHex: '#F5F3FF',
+  },
+] as const
+
+export function getGroupModeMeta(id: GroupRevealModeId): GroupModeMeta {
+  return GROUP_MAKER_MODES.find((m) => m.id === id) ?? GROUP_MAKER_MODES[0]
+}
+
 const VALID_THEMES: readonly GroupNameTheme[] = ['animals', 'space', 'snacks', 'classic']
+
+function sanitizeRevealMode(value: unknown): GroupRevealModeId {
+  return VALID_REVEAL_MODES.includes(value as GroupRevealModeId)
+    ? (value as GroupRevealModeId)
+    : DEFAULT_GROUP_REVEAL_MODE
+}
 
 function clampStepper(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
@@ -212,6 +291,8 @@ export function getGroupMakerToolSlot(cls: Classroom): GroupMakerToolSlot {
   }
 
   return {
+    defaultMode: sanitizeRevealMode(r.defaultMode),
+    animationDurationSec: clampSuspenseDuration(r.animationDurationSec),
     mode,
     teamCount: clampStepper(r.teamCount, 4),
     teamSize: clampStepper(r.teamSize, 3),
@@ -231,11 +312,16 @@ export function updateGroupMakerToolSlot(
   updater: (slot: GroupMakerToolSlot) => GroupMakerToolSlot,
 ): Classroom {
   const next = updater(getGroupMakerToolSlot(cls))
+  const sanitized: GroupMakerToolSlot = {
+    ...next,
+    defaultMode: sanitizeRevealMode(next.defaultMode),
+    animationDurationSec: clampSuspenseDuration(next.animationDurationSec),
+  }
   return {
     ...cls,
     toolSlots: {
       ...cls.toolSlots,
-      groups: next,
+      groups: sanitized,
     },
   }
 }

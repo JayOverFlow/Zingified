@@ -63,7 +63,7 @@ From Variant C.
   - a chunky white **Class switcher** select
   - the attendance badge (`X/Y PRESENT`)
   - projector and state indicators
-  - Tool-specific header buttons (for example Group Maker's `Rules` and `Saved`)
+  - Tool-specific header buttons (for example Group Maker's stage-gated **Projector Focus** toggle, `Rules`, and `Saved`, or compact `Shuffle & Deal` / `Skip` and `Exit Focus` when Focus is active)
 - **Floating layers:** the global **Mini-Timer Pill** and the **Celebration Toast** (see below) sit above everything, including full-stage overlays.
 
 ## Components
@@ -90,7 +90,7 @@ The complete MVP shortcut set, decided in [Which Cross-Tool flows belong in the 
 | Key | Action |
 | --- | --- |
 | `M` | Global mute |
-| `Space` | Primary action of the active Tool or open dialog |
+| `Space` | Primary action of the active Tool or open dialog (disabled in Group Maker, which is button-only) |
 | `Esc` | Close any dialog or full-stage overlay (native) |
 
 Everything else is an on-screen button.
