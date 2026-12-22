@@ -82,7 +82,12 @@ describe('<App /> — Mystery Zoom Hook Format & IndexedDB Image Lifecycle', () 
       expect(within(theater).getByText(/guess the lesson!/i)).toBeInTheDocument()
 
       await user.keyboard(' ')
-      expect(within(theater).getByRole('heading', { name: 'Plate Tectonics' })).toBeInTheDocument()
+      expect(
+        await within(theater).findByRole('heading', { name: 'Plate Tectonics' }, { timeout: 3000 }),
+      ).toBeInTheDocument()
+      // Hook image is hidden on Reveal by default; Show Hook reveals 1x full clarity image
+      expect(within(theater).queryByLabelText(/full revealed mystery image/i)).not.toBeInTheDocument()
+      await user.click(within(theater).getByRole('button', { name: /show hook/i }))
       expect(within(theater).getByLabelText(/full revealed mystery image/i)).toBeInTheDocument()
 
       await user.click(within(theater).getByRole('button', { name: /exit stage/i }))

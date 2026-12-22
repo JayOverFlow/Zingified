@@ -40,10 +40,16 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
     expect(step1NavBtn).toHaveAttribute('aria-current', 'step')
     expect(within(wizard).getByRole('heading', { name: /choose a hook format/i })).toHaveFocus()
 
-    // Select Clue Drop, choose Science, set spoiler-free label, test Fill starter example
+    // Select Clue Drop, fill starter example, open custom Subject dropdown (+ Add Subject at top), add a custom Subject & verify it selects
     await user.click(within(wizard).getByRole('radio', { name: /clue drop/i }))
     await user.click(within(wizard).getByRole('button', { name: /fill starter example/i }))
-    await user.selectOptions(within(wizard).getByLabelText(/subject/i), 'Science')
+    await user.click(within(wizard).getByRole('button', { name: /^subject$/i }))
+    const subjectListbox = within(wizard).getByRole('listbox', { name: /^subject$/i })
+    expect(within(subjectListbox).getByRole('button', { name: /add subject/i })).toBeInTheDocument()
+    await user.click(within(subjectListbox).getByRole('button', { name: /add subject/i }))
+    await user.type(within(subjectListbox).getByLabelText(/new subject name/i), 'Robotics')
+    await user.click(within(subjectListbox).getByRole('button', { name: /^add$/i }))
+    expect(within(wizard).getByRole('button', { name: /^subject$/i })).toHaveTextContent('Robotics')
     const labelInput = within(wizard).getByLabelText(/spoiler-free card label/i)
     await user.clear(labelInput)
     await user.type(labelInput, 'Monday Opener')
@@ -93,13 +99,23 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
 
     expect(screen.queryByRole('dialog', { name: /create lesson hook/i })).not.toBeInTheDocument()
 
-    // Card displays Subject badge, step count, spoiler-free preview, and always-visible Lesson Title
+    // Card displays custom Subject badge, step count, spoiler-free preview, and always-visible Lesson Title
     const card = screen.getByRole('article')
-    expect(within(card).getByText('Science')).toBeInTheDocument()
+    expect(within(card).getByText('Robotics')).toBeInTheDocument()
     expect(within(card).getByText(/4 steps/i)).toBeInTheDocument()
     expect(within(card).getByText('Monday Opener')).toBeInTheDocument()
     expect(within(card).getByRole('heading', { name: 'Gravity & Orbits' })).toBeInTheDocument()
     expect(within(card).getByText(originalSecond)).toBeInTheDocument()
+
+    // Deleting the custom Subject is non-destructive (existing Hook keeps "Robotics")
+    await user.click(screen.getByRole('button', { name: /new hook/i }))
+    const wizardForDel = screen.getByRole('dialog', { name: /create lesson hook/i })
+    await user.click(within(wizardForDel).getByRole('button', { name: /^subject$/i }))
+    await user.click(
+      within(wizardForDel).getByRole('button', { name: /delete custom subject robotics/i }),
+    )
+    await user.click(within(wizardForDel).getByRole('button', { name: /close dialog/i }))
+    expect(screen.getByText('Robotics')).toBeInTheDocument()
 
     // Switching Classes keeps the Hook available Teacher-wide
     await user.selectOptions(screen.getByLabelText(/active class/i), 'Period 1 Science')
@@ -309,7 +325,21 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       expect(within(theater).getByRole('img', { name: /clue emoji 1/i })).toBeInTheDocument()
       expect(within(theater).getByLabelText('Hidden emoji 2')).toBeInTheDocument()
 
-      // Space advances through remaining emojis + bonus hint -> Guess Beat -> Reveal
+      // Variant A Reveal button skips remaining steps -> Snare Drumroll -> pure Lesson poster
+      await user.click(within(theater).getByRole('button', { name: /^reveal$/i }))
+      expect(within(theater).getByRole('status')).toHaveTextContent(/drumroll\.\.\./i)
+      expect(
+        await within(theater).findByRole(
+          'heading',
+          { name: 'Electricity & Circuits' },
+          { timeout: 3000 },
+        ),
+      ).toBeInTheDocument()
+      // Back after skipping returns to exact step skipped from (Step 1: hidden emoji 2)
+      await user.click(within(theater).getByRole('button', { name: /^back$/i }))
+      expect(within(theater).getByLabelText('Hidden emoji 2')).toBeInTheDocument()
+
+      // Space advances through remaining emojis + bonus hint -> Guess Beat -> Drumroll -> Reveal
       await user.keyboard(' ')
       expect(within(theater).getByRole('img', { name: /clue emoji 2/i })).toBeInTheDocument()
       await user.keyboard(' ')
@@ -326,12 +356,17 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       // Next Space triggers "Guess the Lesson!" suspense beat
       await user.keyboard(' ')
       expect(within(theater).getByText(/guess the lesson!/i)).toBeInTheDocument()
+      expect(within(theater).queryByRole('button', { name: /^reveal$/i })).not.toBeInTheDocument()
 
-      // Next Space triggers Reveal with Lesson Title & fanfare
+      // Next Space triggers Drumroll then Reveal with Lesson Title & fanfare
       const callsBeforeReveal = createOscillator.mock.calls.length
       await user.keyboard(' ')
       expect(
-        within(theater).getByRole('heading', { name: 'Electricity & Circuits' }),
+        await within(theater).findByRole(
+          'heading',
+          { name: 'Electricity & Circuits' },
+          { timeout: 3000 },
+        ),
       ).toBeInTheDocument()
       expect(createOscillator.mock.calls.length).toBeGreaterThan(callsBeforeReveal)
 
@@ -339,7 +374,7 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       await user.click(within(theater).getByRole('button', { name: /exit stage/i }))
       expect(screen.queryByRole('dialog', { name: /physics emoji teaser/i })).not.toBeInTheDocument()
 
-      // Mute with M and play Odd One Out -> no Web Audio calls, click-to-eliminate works, whyNote on Reveal
+      // Mute with M and play Odd One Out -> no Web Audio calls, click-to-eliminate works, Show Hook reveals Odd One & whyNote
       await user.keyboard('m')
       createOscillator.mockClear()
 
@@ -355,9 +390,20 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       await user.click(triangleTile)
       expect(triangleTile).toHaveAttribute('aria-pressed', 'true')
 
-      // Advance via button (since focus was on Triangle tile) -> Guess Beat -> Reveal
+      // Advance via button (since focus was on Triangle tile) -> Guess Beat -> Drumroll -> Reveal
       await user.click(within(oddTheater).getByRole('button', { name: /guess the lesson!/i }))
       await user.click(within(oddTheater).getByRole('button', { name: /reveal lesson!/i }))
+      expect(
+        await within(oddTheater).findByRole(
+          'heading',
+          { name: 'Polygons & Curved Shapes' },
+          { timeout: 3000 },
+        ),
+      ).toBeInTheDocument()
+      // Hook elements are hidden on Reveal by default
+      expect(within(oddTheater).queryByText(/^odd one$/i)).not.toBeInTheDocument()
+      // Toggle Show Hook to reveal Odd One & whyNote in-place
+      await user.click(within(oddTheater).getByRole('button', { name: /show hook/i }))
       expect(within(oddTheater).getByText(/^odd one$/i)).toBeInTheDocument()
       expect(
         within(oddTheater).getByText(/circle has zero straight sides/i),
@@ -452,37 +498,61 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       await user.click(screen.getByRole('button', { name: /play hook/i }))
       const theater = screen.getByRole('dialog', { name: /quick opener/i })
 
-      // Advance Clue 1 -> Clue 2 -> Guess Beat -> Reveal
+      // Advance Clue 1 -> Clue 2 -> Guess Beat -> Drumroll -> Reveal
       await user.keyboard(' ')
       await user.keyboard(' ')
       await user.keyboard(' ')
+      expect(
+        await within(theater).findByRole('heading', { name: 'Water Cycle' }, { timeout: 3000 }),
+      ).toBeInTheDocument()
 
-      const guesserRegion = within(theater).getByRole('region', {
-        name: /first guesser awards/i,
-      })
+      // Reveal stage is pure poster: NO Student names shown on stage
+      expect(within(theater).queryByText(/amara patel/i)).not.toBeInTheDocument()
+      expect(within(theater).queryByText(/noah brooks/i)).not.toBeInTheDocument()
 
-      // Present (Amara) + Late (Noah) are shown; Absent (Samir) is hidden; NO Point totals shown
-      expect(within(guesserRegion).getByRole('button', { name: /amara patel/i })).toBeInTheDocument()
-      expect(within(guesserRegion).getByRole('button', { name: /noah brooks/i })).toBeInTheDocument()
-      expect(within(guesserRegion).queryByRole('button', { name: /samir haddad/i })).not.toBeInTheDocument()
-      expect(within(guesserRegion).queryByText('5')).not.toBeInTheDocument()
+      // Open fixed-size Award Points native <dialog>
+      await user.click(within(theater).getByRole('button', { name: /award points/i }))
+      const awardModal = within(theater).getByRole('dialog', { name: /award points/i })
+      expect(awardModal.tagName).toBe('DIALOG')
 
-      // Filter by search and award First Guesser +2 to Late Student Noah Brooks
-      await user.type(within(guesserRegion).getByLabelText(/filter present students/i), 'Noah')
-      expect(within(guesserRegion).queryByRole('button', { name: /amara patel/i })).not.toBeInTheDocument()
-      await user.click(within(guesserRegion).getByRole('button', { name: /noah brooks/i }))
-      await user.click(within(guesserRegion).getByRole('button', { name: /first guesser \+2/i }))
+      // Empty search renders ZERO Student names
+      expect(within(awardModal).queryByText(/amara patel/i)).not.toBeInTheDocument()
+      expect(within(awardModal).queryByText(/noah brooks/i)).not.toBeInTheDocument()
+      expect(within(awardModal).queryByText(/samir haddad/i)).not.toBeInTheDocument()
 
-      expect(within(guesserRegion).getByText(/awarded \+2 points to noah brooks!/i)).toBeInTheDocument()
+      // Search "Noah" shows Late Student Noah Brooks (hiding Absent Samir & non-matching Amara, no Point totals)
+      const searchInput = within(awardModal).getByLabelText(/search present students/i)
+      await user.type(searchInput, 'Noah')
+      expect(within(awardModal).getByText('Noah Brooks')).toBeInTheDocument()
+      expect(within(awardModal).queryByText('Amara Patel')).not.toBeInTheDocument()
+      expect(within(awardModal).queryByText('Samir Haddad')).not.toBeInTheDocument()
+      expect(within(awardModal).queryByText('5')).not.toBeInTheDocument()
+
+      // Award +2 directly -> clears search immediately & shows awarded chip
+      await user.click(within(awardModal).getByRole('button', { name: /award \+2 to noah brooks/i }))
+      expect((searchInput as HTMLInputElement).value).toBe('')
+      expect(within(awardModal).getByText(/noah brooks \+2/i)).toBeInTheDocument()
 
       // Shared Point pipeline fires Celebration Toast & promotes top layer
       const toast = screen.getByRole('region', { name: /point notifications/i })
       expect(within(toast).getByText(/\+2 · noah brooks/i)).toBeInTheDocument()
       expect(showPopoverSpy).toHaveBeenCalled()
 
-      await user.click(within(guesserRegion).getByRole('button', { name: /^done$/i }))
+      // Undo on Celebration Toast removes the chip from Award Points and clears the badge count
+      await user.click(within(toast).getByRole('button', { name: /undo/i }))
+      expect(within(awardModal).queryByText(/noah brooks \+2/i)).not.toBeInTheDocument()
+      expect(within(awardModal).getByText(/no awards yet this round/i)).toBeInTheDocument()
 
-      // Switch to Roster: Noah now has 2 Points; mark Noah Absent and verify First Guesser hides Noah live
+      // Re-award +2 so downstream Roster check still sees 2 pts
+      await user.type(searchInput, 'Noah')
+      await user.click(within(awardModal).getByRole('button', { name: /award \+2 to noah brooks/i }))
+      expect(within(awardModal).getByText(/noah brooks \+2/i)).toBeInTheDocument()
+
+      await user.click(within(awardModal).getByRole('button', { name: /^done$/i }))
+      expect(within(theater).getByRole('button', { name: /award points 1/i })).toBeInTheDocument()
+      await user.click(within(theater).getByRole('button', { name: /exit stage/i }))
+
+      // Switch to Roster: Noah now has 2 Points; mark Noah Absent and verify Award Points hides Noah live
       await user.click(
         within(screen.getByRole('complementary', { name: /tool dock/i })).getByRole('button', {
           name: /roster & attendance/i,
@@ -502,14 +572,15 @@ describe('<App /> — Lesson Hooks Hub, Authoring Wizard, Theater & First Guesse
       )
       await user.click(screen.getByRole('button', { name: /play hook/i }))
       const theater2 = screen.getByRole('dialog', { name: /quick opener/i })
-      await user.keyboard(' ')
-      await user.keyboard(' ')
-      await user.keyboard(' ')
-      const guesserRegion2 = within(theater2).getByRole('region', {
-        name: /first guesser awards/i,
-      })
-      expect(within(guesserRegion2).getByRole('button', { name: /amara patel/i })).toBeInTheDocument()
-      expect(within(guesserRegion2).queryByRole('button', { name: /noah brooks/i })).not.toBeInTheDocument()
+      await user.click(within(theater2).getByRole('button', { name: /^reveal$/i }))
+      expect(
+        await within(theater2).findByRole('heading', { name: 'Water Cycle' }, { timeout: 3000 }),
+      ).toBeInTheDocument()
+      await user.click(within(theater2).getByRole('button', { name: /award points/i }))
+      const awardModal2 = within(theater2).getByRole('dialog', { name: /award points/i })
+      await user.type(within(awardModal2).getByLabelText(/search present students/i), 'Noah')
+      expect(within(awardModal2).queryByText('Noah Brooks')).not.toBeInTheDocument()
+      expect(within(awardModal2).getByText(/no matching present student found/i)).toBeInTheDocument()
     } finally {
       HTMLElement.prototype.showPopover = origShowPopover
     }

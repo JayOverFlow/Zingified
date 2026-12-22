@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type MutableRefObject } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
+  ChevronDown,
   ListOrdered,
   Play,
   Plus,
@@ -15,11 +17,12 @@ import {
 } from 'lucide-react'
 import {
   createStarterDraft,
+  DEFAULT_SUBJECTS,
   EMOJI_BANK,
   FORMAT_META_BY_ID,
   HOOK_FORMATS,
+  MAX_SUBJECT_LENGTH,
   normalizeHookDraft,
-  SUBJECTS,
   validateHookDraftStep2,
 } from '../model/hooks'
 import { playHookSound } from '../model/hooksSound'
@@ -451,12 +454,296 @@ function OddWyrEditor({
   )
 }
 
+function SubjectDropdown({
+  value,
+  customSubjects,
+  onSelect,
+  onAddCustomSubject,
+  onDeleteCustomSubject,
+  dismissRef,
+  muted,
+}: {
+  value: HookSubject
+  customSubjects: string[]
+  onSelect: (subject: HookSubject) => void
+  onAddCustomSubject: (name: string) => { ok: true; subject: string } | { ok: false; error: string }
+  onDeleteCustomSubject: (name: string) => void
+  dismissRef: MutableRefObject<(() => boolean) | null>
+  muted: boolean
+}) {
+  const labelId = useId()
+  const newSubjectInputId = useId()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const addInputRef = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [newSubject, setNewSubject] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false)
+        setAdding(false)
+        setError(null)
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [open])
+
+  useEffect(() => {
+    if (adding) {
+      addInputRef.current?.focus()
+    }
+  }, [adding])
+
+  useEffect(() => {
+    dismissRef.current = () => {
+      if (adding) {
+        setAdding(false)
+        setError(null)
+        return true
+      }
+      if (open) {
+        setOpen(false)
+        setError(null)
+        return true
+      }
+      return false
+    }
+    return () => {
+      dismissRef.current = null
+    }
+  }, [adding, open, dismissRef])
+
+  const knownLower = new Set(
+    [...DEFAULT_SUBJECTS, ...customSubjects].map((s) => s.toLowerCase()),
+  )
+  const legacySubject =
+    value && !knownLower.has(value.toLowerCase()) ? value : null
+
+  const submitAdd = () => {
+    const res = onAddCustomSubject(newSubject)
+    if (!res.ok) {
+      setError(res.error)
+      return
+    }
+    onSelect(res.subject)
+    setNewSubject('')
+    setError(null)
+    setAdding(false)
+    setOpen(false)
+    playHookSound('save', muted)
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <span id={labelId} className="mb-1 block text-xs font-bold uppercase">
+        Subject
+      </span>
+      <button
+        type="button"
+        aria-labelledby={labelId}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((v) => !v)
+          setAdding(false)
+          setError(null)
+        }}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md border-2 border-[#111111] bg-white px-3 text-left text-sm font-semibold hover:bg-[#EFF6FF]"
+      >
+        <span className="truncate">{value}</span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-labelledby={labelId}
+          className="absolute right-0 left-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-md border-2 border-[#111111] bg-white shadow-[4px_4px_0_#111111]"
+        >
+          {/* Sticky top + Add Subject row */}
+          <div className="sticky top-0 z-10 border-b-2 border-[#111111] bg-[#EFF6FF] p-1.5">
+            {!adding ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdding(true)
+                  setError(null)
+                }}
+                className="flex min-h-11 w-full items-center gap-2 rounded border-2 border-dashed border-[#2563EB] bg-white px-3 text-left text-xs font-extrabold text-[#2563EB] uppercase hover:bg-[#EFF6FF]"
+              >
+                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Add Subject
+              </button>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor={newSubjectInputId} className="sr-only">
+                    New subject name
+                  </label>
+                  <input
+                    id={newSubjectInputId}
+                    ref={addInputRef}
+                    type="text"
+                    maxLength={MAX_SUBJECT_LENGTH}
+                    value={newSubject}
+                    onChange={(e) => {
+                      setNewSubject(e.target.value)
+                      setError(null)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        submitAdd()
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setAdding(false)
+                        setError(null)
+                      }
+                    }}
+                    placeholder="e.g. Computer Science"
+                    className="min-h-11 min-w-0 flex-1 rounded border-2 border-[#111111] bg-[#F7F5EE] px-2.5 text-sm font-semibold text-[#111111]"
+                  />
+                  <button
+                    type="button"
+                    onClick={submitAdd}
+                    className="tactile-press min-h-11 shrink-0 rounded border-2 border-[#111111] bg-[#2563EB] px-3 text-xs font-extrabold text-white"
+                  >
+                    Add
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel add subject"
+                    onClick={() => {
+                      setAdding(false)
+                      setError(null)
+                    }}
+                    className="tactile-press flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border-2 border-[#111111] bg-white text-[#111111]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                {error && (
+                  <p role="alert" className="text-xs font-bold text-[#DC2626]">
+                    {error}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="p-1">
+            {DEFAULT_SUBJECTS.map((subj) => {
+              const selected = value.toLowerCase() === subj.toLowerCase()
+              return (
+                <button
+                  key={subj}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onSelect(subj)
+                    setOpen(false)
+                    playHookSound('tap', muted)
+                  }}
+                  className={`flex min-h-11 w-full items-center justify-between gap-2 rounded px-3 text-left text-sm font-semibold ${
+                    selected
+                      ? 'bg-[#111111] text-[#60A5FA]'
+                      : 'text-[#111111] hover:bg-[#EFF6FF]'
+                  }`}
+                >
+                  <span className="truncate">{subj}</span>
+                  {selected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                </button>
+              )
+            })}
+
+            {legacySubject && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={true}
+                onClick={() => {
+                  onSelect(legacySubject)
+                  setOpen(false)
+                  playHookSound('tap', muted)
+                }}
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded bg-[#111111] px-3 text-left text-sm font-semibold text-[#60A5FA]"
+              >
+                <span className="truncate">{legacySubject}</span>
+                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+
+            {customSubjects.length > 0 && (
+              <div className="mt-1 border-t-2 border-[#111111]/15 pt-1">
+                {customSubjects.map((subj) => {
+                  const selected = value.toLowerCase() === subj.toLowerCase()
+                  return (
+                    <div key={subj} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          onSelect(subj)
+                          setOpen(false)
+                          playHookSound('tap', muted)
+                        }}
+                        className={`flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded px-3 text-left text-sm font-semibold ${
+                          selected
+                            ? 'bg-[#111111] text-[#60A5FA]'
+                            : 'text-[#111111] hover:bg-[#EFF6FF]'
+                        }`}
+                      >
+                        <span className="truncate">{subj}</span>
+                        {selected && (
+                          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete custom subject ${subj}`}
+                        onClick={() => {
+                          onDeleteCustomSubject(subj)
+                          if (selected) {
+                            onSelect('Science')
+                          }
+                          playHookSound('tap', muted)
+                        }}
+                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded border-2 border-transparent text-[#DC2626] hover:border-[#DC2626] hover:bg-[#FEF2F2]"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 interface HookWizardDialogProps {
   open: boolean
   editingHook: HookRecord | null
   initialFormat: HookFormat
+  customSubjects: string[]
   muted: boolean
   onClose: () => void
+  onAddCustomSubject: (name: string) => { ok: true; subject: string } | { ok: false; error: string }
+  onDeleteCustomSubject: (name: string) => void
   onSave: (
     draft: HookDraft,
     editingId: string | null,
@@ -477,12 +764,16 @@ export function HookWizardDialog({
   open,
   editingHook,
   initialFormat,
+  customSubjects,
   muted,
   onClose,
+  onAddCustomSubject,
+  onDeleteCustomSubject,
   onSave,
 }: HookWizardDialogProps) {
   const titleId = useId()
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
+  const dismissSubjectDropdownRef = useRef<(() => boolean) | null>(null)
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1)
   const [draft, setDraft] = useState<HookDraft>(() =>
     buildInitialDraft(editingHook, initialFormat),
@@ -549,6 +840,11 @@ export function HookWizardDialog({
     <NativeDialog
       open={open}
       onClose={onClose}
+      onCancel={(e) => {
+        if (dismissSubjectDropdownRef.current?.()) {
+          e.preventDefault()
+        }
+      }}
       labelledBy={titleId}
       className="w-[min(94vw,680px)]"
     >
@@ -678,28 +974,15 @@ export function HookWizardDialog({
               </fieldset>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="hook-subject"
-                    className="mb-1 block text-xs font-bold uppercase"
-                  >
-                    Subject
-                  </label>
-                  <select
-                    id="hook-subject"
-                    value={draft.subject}
-                    onChange={(e) =>
-                      setDraft({ ...draft, subject: e.target.value as HookSubject })
-                    }
-                    className="min-h-11 w-full rounded-md border-2 border-[#111111] bg-white px-3 text-sm font-semibold"
-                  >
-                    {SUBJECTS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SubjectDropdown
+                  value={draft.subject}
+                  customSubjects={customSubjects}
+                  onSelect={(subject) => setDraft({ ...draft, subject })}
+                  onAddCustomSubject={onAddCustomSubject}
+                  onDeleteCustomSubject={onDeleteCustomSubject}
+                  dismissRef={dismissSubjectDropdownRef}
+                  muted={muted}
+                />
                 <div>
                   <label
                     htmlFor="hook-teaser-label"

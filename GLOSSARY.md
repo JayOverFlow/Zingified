@@ -36,6 +36,10 @@ _Avoid_: Fullscreen, presentation mode
 A short, surprising teaser built by the **Teacher** from the day's lesson, played at the start of class and ending with the class guessing the lesson before the Teacher reveals it.
 _Avoid_: Ice breaker, warm-up, energizer
 
+**Subject**:
+A curriculum subject assigned to a **Hook**; chosen from the built-in list or added by the **Teacher**.
+_Avoid_: Category, topic, tag
+
 **Point**:
 A unit of recognition a **Teacher** awards to a **Student** by hand; never negative and never awarded automatically by a **Tool**.
 _Avoid_: Score, XP, credit

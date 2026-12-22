@@ -112,20 +112,68 @@ export function getHookUploadImageId(
 export const IMAGE_STORAGE_FULL_MESSAGE =
   'Storage full — export a Backup and delete unused Hooks'
 
-export const SUBJECTS: HookSubject[] = [
-  'Science',
-  'Math',
-  'History',
+export const DEFAULT_SUBJECTS = [
+  'Filipino',
   'English',
-  'Geography',
-  'General',
-]
+  'Mathematics',
+  'Science',
+  'Araling Panlipunan',
+  'MAPEH',
+  'Values Education',
+  'TLE',
+] as const
+
+export const MAX_SUBJECT_LENGTH = 40
+
+export function normalizeHookSubject(raw: unknown): HookSubject {
+  if (typeof raw !== 'string') return 'Science'
+  const trimmed = raw.trim()
+  if (!trimmed) return 'Science'
+  const lower = trimmed.toLowerCase()
+  if (lower === 'math') return 'Mathematics'
+  const builtIn = DEFAULT_SUBJECTS.find((s) => s.toLowerCase() === lower)
+  if (builtIn) return builtIn
+  return trimmed.slice(0, MAX_SUBJECT_LENGTH).trim()
+}
+
+export function sanitizeCustomSubjects(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>(DEFAULT_SUBJECTS.map((s) => s.toLowerCase()))
+  const result: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim().slice(0, MAX_SUBJECT_LENGTH).trim()
+    if (!trimmed) continue
+    const lower = trimmed.toLowerCase()
+    if (seen.has(lower)) continue
+    seen.add(lower)
+    result.push(trimmed)
+  }
+  return result
+}
+
+export function addCustomSubject(
+  rawName: string,
+  existingCustomSubjects: readonly string[],
+): { ok: true; subject: string; nextCustomSubjects: string[] } | { ok: false; error: string } {
+  const trimmed = rawName.trim().slice(0, MAX_SUBJECT_LENGTH).trim()
+  if (!trimmed) return { ok: false, error: 'Enter a Subject name.' }
+  const exists = [...DEFAULT_SUBJECTS, ...existingCustomSubjects].some(
+    (s) => s.toLowerCase() === trimmed.toLowerCase(),
+  )
+  if (exists) return { ok: false, error: `"${trimmed}" already exists.` }
+  return {
+    ok: true,
+    subject: trimmed,
+    nextCustomSubjects: [...existingCustomSubjects, trimmed],
+  }
+}
 
 export const EMOJI_BANK: string[] = [
-  '☀️', '💧', '💨', '🌿', '🍬', '🌍', '🍎', '⬇️',
-  '🌋', '🧲', '⚡', '🔬', '🧬', '🪐', '🚀', '🏛️',
-  '🗣️', '🗳️', '⚖️', '📜', '🧭', '🗺️', '🍕', '➗',
-  '📐', '🎵', '📖', '✍️', '⏳', '🧠', '🦋', '🌊',
+  '📚', '✏️', '💡', '🧠', '⏰', '🏠', '🏫', '🔍', '❓', '⭐', '❤️', '🤝',
+  '☀️', '💧', '🌱', '🌳', '🌍', '🌋', '⚡', '🔋', '🌊', '🦋', '🐶', '🍎',
+  '➕', '➗', '📐', '🍕', '💰', '💻', '🔧', '🍳', '🧵', '🚗', '🚀', '📦',
+  '📖', '🗣️', '✍️', '🏝️', '🗺️', '🧭', '🎵', '🎨', '⚽', '🏃', '🎭', '😊',
 ]
 
 export function getHookStepCount(hook: HookRecord): number {
@@ -184,14 +232,14 @@ export function createStarterDraft(format: HookFormat): HookDraft {
         lessonTitle: 'Electricity & Circuits',
         revealSubtext:
           'Building closed loops that carry energy from a battery to a bulb.',
-        emojis: ['🔋', '⚡', '〰️', '💡'],
+        emojis: ['🔋', '⚡', '💡', '🏠'],
         revealMode: 'one-by-one',
         hint: 'Break the loop anywhere and the light goes out!',
       }
     case 'odd-wyr':
       return {
         format: 'odd-wyr',
-        subject: 'Math',
+        subject: 'Mathematics',
         teaserLabel: 'Shape Debate Opener',
         lessonTitle: 'Polygons & Curved Shapes',
         revealSubtext: 'Sorting shapes by straight sides, angles, and symmetry.',
@@ -244,7 +292,7 @@ export function validateHookDraftStep2(draft: HookDraft): string | null {
 }
 
 export function normalizeHookDraft(draft: HookDraft): HookDraft {
-  const subject = SUBJECTS.includes(draft.subject) ? draft.subject : 'General'
+  const subject = normalizeHookSubject(draft.subject)
   const teaserLabel =
     draft.teaserLabel.trim() || `${FORMAT_META_BY_ID[draft.format].shortLabel} · ${subject}`
   const lessonTitle = draft.lessonTitle.trim()
@@ -318,9 +366,7 @@ export function duplicateHookRecord(
 function sanitizeBase(record: Record<string, unknown>) {
   if (typeof record.id !== 'string' || !record.id) return null
   if (typeof record.lessonTitle !== 'string' || !record.lessonTitle.trim()) return null
-  const subject: HookSubject = SUBJECTS.includes(record.subject as HookSubject)
-    ? (record.subject as HookSubject)
-    : 'General'
+  const subject: HookSubject = normalizeHookSubject(record.subject)
   const teaserLabel =
     typeof record.teaserLabel === 'string' && record.teaserLabel.trim()
       ? record.teaserLabel.trim()

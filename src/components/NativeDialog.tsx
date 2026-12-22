@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 interface NativeDialogProps {
   open: boolean
   onClose: () => void
+  onCancel?: (e: Event) => void
   labelledBy: string
   children: ReactNode
   lightDismiss?: boolean
@@ -19,6 +20,7 @@ interface NativeDialogProps {
 export function NativeDialog({
   open,
   onClose,
+  onCancel,
   labelledBy,
   children,
   lightDismiss = true,
@@ -27,6 +29,8 @@ export function NativeDialog({
   const ref = useRef<HTMLDialogElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const onCancelRef = useRef(onCancel)
+  onCancelRef.current = onCancel
 
   useEffect(() => {
     const dialog = ref.current
@@ -46,8 +50,12 @@ export function NativeDialog({
       dialog.returnValue = ''
       onCloseRef.current()
     }
+    const handleCancel = (e: Event) => {
+      onCancelRef.current?.(e)
+    }
 
     dialog.addEventListener('close', handleClose)
+    dialog.addEventListener('cancel', handleCancel)
 
     const supportsClosedBy =
       typeof HTMLDialogElement !== 'undefined' &&
@@ -81,6 +89,7 @@ export function NativeDialog({
 
     return () => {
       dialog.removeEventListener('close', handleClose)
+      dialog.removeEventListener('cancel', handleCancel)
       if (lightDismiss && !supportsClosedBy) {
         dialog.removeEventListener('pointerdown', handlePointerDown)
         dialog.removeEventListener('pointerup', handlePointerUp)
