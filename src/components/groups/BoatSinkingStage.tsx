@@ -7,6 +7,11 @@ import {
 } from '../../model/groups'
 import type { GroupMode, GroupTeam, Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
+import {
+  getResponsivePillScale,
+  type GroupStageCommonProps,
+  type ResponsivePillScale,
+} from './GroupModeShared'
 
 export function formatBoatCallout(
   splitMode: GroupMode,
@@ -30,18 +35,9 @@ export interface BoatChoreographyState {
   durationSec: number
 }
 
-export interface BoatStageProps {
+export interface BoatStageProps extends GroupStageCommonProps {
   anim: BoatChoreographyState | null
-  completed: boolean
-  teams: GroupTeam[]
-  eligible: Student[]
-  studentById: Map<string, Student>
-  lockedByTeam: Record<string, string>
-  layoutPreview: { count: number; sizes: number[]; summary: string }
   calloutPreview: string
-  durationSec: number
-  projectorFocus: boolean
-  onSkip: () => void
 }
 
 interface LifeboatView {
@@ -65,41 +61,6 @@ interface SwimmerFlight {
   endT: number
   localT: number
   status: 'waiting' | 'flying' | 'landed'
-}
-
-interface PillScale {
-  avatarSize: number
-  pillClass: string
-  nameClass: string
-}
-
-function getBoatPillScale(count: number, projectorFocus: boolean): PillScale {
-  if (projectorFocus && count <= 18) {
-    return {
-      avatarSize: 30,
-      pillClass: 'gap-2 border-2 py-1 pr-3 pl-1 shadow-[3px_3px_0_#111111]',
-      nameClass: 'max-w-[140px] text-base font-extrabold',
-    }
-  }
-  if (count <= 14) {
-    return {
-      avatarSize: 26,
-      pillClass: 'gap-1.5 border-2 py-1 pr-2.5 pl-1 shadow-[2px_2px_0_#111111]',
-      nameClass: 'max-w-[124px] text-sm font-extrabold',
-    }
-  }
-  if (count <= 24) {
-    return {
-      avatarSize: 22,
-      pillClass: 'gap-1.5 border-2 py-0.5 pr-2 pl-1 shadow-[2px_2px_0_#111111]',
-      nameClass: 'max-w-[106px] text-[13px] font-extrabold',
-    }
-  }
-  return {
-    avatarSize: 20,
-    pillClass: 'gap-1 border-2 py-0.5 pr-2 pl-0.5 shadow-[1px_1px_0_#111111]',
-    nameClass: 'max-w-[92px] text-xs leading-tight font-extrabold',
-  }
 }
 
 /**
@@ -204,7 +165,7 @@ function StudentBadgePill({
   animateLand = false,
 }: {
   student: Student
-  scale: PillScale
+  scale: ResponsivePillScale
   locked?: boolean
   accentHex?: string
   animateLand?: boolean
@@ -237,7 +198,6 @@ function StudentBadgePill({
 export function BoatSinkingStage(props: BoatStageProps) {
   const {
     anim,
-    completed,
     teams,
     eligible,
     studentById,
@@ -250,7 +210,7 @@ export function BoatSinkingStage(props: BoatStageProps) {
   } = props
 
   const model = useMemo(() => {
-    const pillScale = getBoatPillScale(eligible.length, projectorFocus)
+    const pillScale = getResponsivePillScale(eligible.length, projectorFocus)
     const eligibleSet = new Set(eligible.map((s) => s.id))
 
     if (anim) {
@@ -339,7 +299,7 @@ export function BoatSinkingStage(props: BoatStageProps) {
       }
     }
 
-    if (completed && teams.length > 0) {
+    if (teams.length > 0) {
       const boats: LifeboatView[] = teams.map((team, idx) => {
         const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
         const lockedInTeam = team.memberIds.filter(
@@ -431,7 +391,6 @@ export function BoatSinkingStage(props: BoatStageProps) {
   }, [
     anim,
     calloutPreview,
-    completed,
     eligible,
     layoutPreview,
     lockedByTeam,
@@ -440,7 +399,7 @@ export function BoatSinkingStage(props: BoatStageProps) {
     teams,
   ])
 
-  if (eligible.length === 0) {
+  if (eligible.length === 0 && teams.length === 0) {
     return (
       <section
         aria-label="The Boat Is Sinking stage"

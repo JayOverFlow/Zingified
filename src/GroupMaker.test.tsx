@@ -173,6 +173,8 @@ describe('<App /> — Group Maker', () => {
     const boatCard = screen.getByRole('heading', { name: 'The Boat Is Sinking' }).closest('article')!
     await user.click(within(boatCard).getByRole('button', { name: /open stage/i }))
     expect(screen.getByRole('heading', { name: 'The Boat Is Sinking' })).toBeInTheDocument()
+    const boatStage = screen.getByRole('region', { name: /the boat is sinking stage/i })
+    expect(within(boatStage).getAllByText('ALL ABOARD!').length).toBeGreaterThanOrEqual(1)
     const boatTeams = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
     expect(within(boatTeams[0]).getByText('1')).toBeInTheDocument()
     expect(within(boatTeams[0]).getByRole('button', { name: new RegExp(`unlock ${firstStudentName}`, 'i') })).toBeInTheDocument()
@@ -184,6 +186,8 @@ describe('<App /> — Group Maker', () => {
 
     const plinkoCard = screen.getByRole('heading', { name: 'Plinko Drop' }).closest('article')!
     await user.click(within(plinkoCard).getByRole('button', { name: /open stage/i }))
+    const plinkoStage = screen.getByRole('region', { name: /plinko drop stage/i })
+    expect(within(plinkoStage).getByRole('status')).toHaveTextContent('TEAMS LOCKED!')
     const plinkoTeams = within(screen.getByRole('region', { name: /teams grid/i })).getAllByRole('article')
     expect(within(plinkoTeams[0]).getByText('1')).toBeInTheDocument()
     expect(within(plinkoTeams[0]).getByRole('button', { name: new RegExp(`unlock ${firstStudentName}`, 'i') })).toBeInTheDocument()
@@ -207,6 +211,7 @@ describe('<App /> — Group Maker', () => {
 
     // Default By # of Teams (4) with 7 eligible -> 4 teams (2, 2, 2, 1) or default 3/4
     const setup = screen.getByRole('region', { name: /deal setup/i })
+    expect(within(setup).getByRole('group', { name: /team split setting/i })).toBeInTheDocument()
     const byTeamsBtn = within(setup).getByRole('button', { name: /by # of teams/i })
     const bySizeBtn = within(setup).getByRole('button', { name: /by team size/i })
     expect(byTeamsBtn).toHaveAttribute('aria-pressed', 'true')
@@ -295,7 +300,15 @@ describe('<App /> — Group Maker', () => {
     )
 
     try {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      vi.useFakeTimers({
+        toFake: [
+          'setTimeout',
+          'clearTimeout',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'performance',
+        ],
+      })
       seedClass(makeStudents(4))
       render(<App />)
 
@@ -308,10 +321,10 @@ describe('<App /> — Group Maker', () => {
       expect(screen.getByRole('button', { name: /dealing 0\/4 · skip/i })).toBeInTheDocument()
       expect(createOscillator).toHaveBeenCalled()
 
-      // Advance through 2 card steps at default 4s duration (160ms lead-in + 1 * 925ms)
+      // Advance through 2 card landings at default 4s duration
       createOscillator.mockClear()
       act(() => {
-        vi.advanceTimersByTime(160 + 925)
+        vi.advanceTimersByTime(2300)
       })
       expect(screen.getByRole('button', { name: /dealing 2\/4 · skip/i })).toBeInTheDocument()
       expect(createOscillator).toHaveBeenCalled()
@@ -866,6 +879,27 @@ describe('<App /> — Group Maker', () => {
       el.getAttribute('data-student-id')!,
     )
     expect(restoredTeam1Members).toEqual(team1Members)
+
+    // Switch to Plinko Drop and verify loaded preset stays synced in Plinko Drop stage
+    await user.click(screen.getByRole('button', { name: /all 3 modes/i }))
+    await user.click(
+      within(screen.getByRole('heading', { name: 'Plinko Drop' }).closest('article')!).getByRole(
+        'button',
+        { name: /open stage/i },
+      ),
+    )
+    const plinkoPresetStage = screen.getByRole('region', { name: /plinko drop stage/i })
+    expect(within(plinkoPresetStage).getByRole('status')).toHaveTextContent('TEAMS LOCKED!')
+    expect(within(plinkoPresetStage).getByText('Lab Squad')).toBeInTheDocument()
+
+    // Switch back to Card Deal for remount persistence check
+    await user.click(screen.getByRole('button', { name: /all 3 modes/i }))
+    await user.click(
+      within(screen.getByRole('heading', { name: 'Card Deal' }).closest('article')!).getByRole(
+        'button',
+        { name: /open stage/i },
+      ),
+    )
 
     // Remount <App /> and verify savedPresets + loaded teams persisted
     firstRender.unmount()

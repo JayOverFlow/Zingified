@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Check, FastForward, Lock, RotateCcw, Sparkles } from 'lucide-react'
+import { Check, FastForward, Lock, Sparkles } from 'lucide-react'
 import {
   TEAM_PALETTES,
   type DealResult,
@@ -7,6 +7,11 @@ import {
 } from '../../model/groups'
 import type { GroupTeam, Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
+import {
+  getResponsivePillScale,
+  type GroupStageCommonProps,
+  type ResponsivePillScale,
+} from './GroupModeShared'
 
 export function formatPlinkoCallout(
   splitMode: 'byTeams' | 'bySize',
@@ -21,7 +26,7 @@ export function formatPlinkoCallout(
 }
 
 export interface PlinkoChoreographyState {
-  phase: 'dropping' | 'celebrating' | 'completed'
+  phase: 'dropping' | 'celebrating'
   callout: string
   teams: GroupTeam[]
   dealOrder: DealResult['dealOrder']
@@ -29,18 +34,9 @@ export interface PlinkoChoreographyState {
   progress: number
 }
 
-export interface PlinkoStageProps {
+export interface PlinkoStageProps extends GroupStageCommonProps {
   anim: PlinkoChoreographyState | null
-  teams: GroupTeam[]
-  eligible: Student[]
-  studentById: Map<string, Student>
-  lockedByTeam: Record<string, string>
-  layoutPreview: { count: number; sizes: number[] }
   calloutPreview: string
-  durationSec: number
-  projectorFocus: boolean
-  onTriggerDeal: () => void
-  onSkip: () => void
 }
 
 interface PlinkoBinView {
@@ -72,12 +68,6 @@ interface PositionedFlight {
   hitObstacleId: string | null
 }
 
-interface PlinkoPillScale {
-  avatarSize: number
-  pillClass: string
-  nameClass: string
-}
-
 interface PlinkoStageModel {
   phase: 'ready' | 'dropping' | 'celebrating' | 'completed'
   callout: string
@@ -87,7 +77,7 @@ interface PlinkoStageModel {
   landedCount: number
   totalUnlocked: number
   totalLocked: number
-  pillScale: PlinkoPillScale
+  pillScale: ResponsivePillScale
 }
 
 /**
@@ -114,38 +104,6 @@ export function getDropTimingBounds(
   const launchWindow = Math.max(0.08, 0.98 - dropSpan - leadIn)
   const startT = leadIn + (stepIndex / (totalSteps - 1)) * launchWindow
   return { startT, endT: startT + dropSpan }
-}
-
-function getPlinkoPillScale(
-  studentCount: number,
-  projectorFocus: boolean,
-): PlinkoPillScale {
-  if (projectorFocus && studentCount <= 14) {
-    return {
-      avatarSize: 30,
-      pillClass: 'gap-2 border-2 py-1 pr-3 pl-1 shadow-[3px_3px_0_#111111]',
-      nameClass: 'max-w-[138px] text-base font-extrabold',
-    }
-  }
-  if (studentCount <= 12) {
-    return {
-      avatarSize: 26,
-      pillClass: 'gap-1.5 border-2 py-1 pr-2.5 pl-1 shadow-[2px_2px_0_#111111]',
-      nameClass: 'max-w-[120px] text-sm font-extrabold',
-    }
-  }
-  if (studentCount <= 22) {
-    return {
-      avatarSize: 22,
-      pillClass: 'gap-1.5 border-2 py-0.5 pr-2 pl-1 shadow-[2px_2px_0_#111111]',
-      nameClass: 'max-w-[104px] text-[13px] font-extrabold',
-    }
-  }
-  return {
-    avatarSize: 20,
-    pillClass: 'gap-1 border-2 py-0.5 pr-2 pl-0.5 shadow-[1px_1px_0_#111111]',
-    nameClass: 'max-w-[88px] text-xs leading-tight font-extrabold',
-  }
 }
 
 function hashSeed(input: string): number {
@@ -176,7 +134,50 @@ function buildPlinkoModel(
   calloutPreview: string,
   projectorFocus: boolean,
 ): PlinkoStageModel {
-  const pillScale = getPlinkoPillScale(eligible.length, projectorFocus)
+  const pillScale = getResponsivePillScale(eligible.length, projectorFocus)
+
+  // Sync completed state to live teams & locks whenever teams exist and not actively animating.
+  if (!anim && teams.length > 0) {
+    const eligibleIds = new Set(eligible.map((s) => s.id))
+    let totalLocked = 0
+    let totalUnlocked = 0
+
+    const bins: PlinkoBinView[] = teams.map((team, idx) => {
+      const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
+      const lockedHere = team.memberIds.filter(
+        (sid) => lockedByTeam[sid] === team.id && eligibleIds.has(sid),
+      )
+      const unlockedHere = team.memberIds.filter(
+        (sid) => lockedByTeam[sid] !== team.id,
+      )
+      totalLocked += lockedHere.length
+      totalUnlocked += unlockedHere.length
+      const seatedIds = [...lockedHere, ...unlockedHere]
+      return {
+        id: team.id,
+        index: idx,
+        name: team.name,
+        palette,
+        targetCount: team.memberIds.length,
+        seatedIds,
+        lockedIds: new Set(lockedHere),
+        isFull:
+          team.memberIds.length > 0 && seatedIds.length >= team.memberIds.length,
+      }
+    })
+
+    return {
+      phase: 'completed',
+      callout: 'TEAMS LOCKED!',
+      bins,
+      waiting: [],
+      inFlight: [],
+      landedCount: totalUnlocked,
+      totalUnlocked,
+      totalLocked,
+      pillScale,
+    }
+  }
 
   if (!anim) {
     const binCount =
@@ -233,50 +234,6 @@ function buildPlinkoModel(
       landedCount: 0,
       totalUnlocked: waiting.length,
       totalLocked: lockedAll.size,
-      pillScale,
-    }
-  }
-
-  // After completion, read live teams & locks so renames/swaps/locks in Teams Grid stay reflected.
-  if (anim.phase === 'completed') {
-    const activeTeams = teams.length > 0 ? teams : anim.teams
-    const eligibleIds = new Set(eligible.map((s) => s.id))
-    let totalLocked = 0
-    let totalUnlocked = 0
-
-    const bins: PlinkoBinView[] = activeTeams.map((team, idx) => {
-      const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
-      const lockedHere = team.memberIds.filter(
-        (sid) => lockedByTeam[sid] === team.id && eligibleIds.has(sid),
-      )
-      const unlockedHere = team.memberIds.filter(
-        (sid) => lockedByTeam[sid] !== team.id,
-      )
-      totalLocked += lockedHere.length
-      totalUnlocked += unlockedHere.length
-      const seatedIds = [...lockedHere, ...unlockedHere]
-      return {
-        id: team.id,
-        index: idx,
-        name: team.name,
-        palette,
-        targetCount: team.memberIds.length,
-        seatedIds,
-        lockedIds: new Set(lockedHere),
-        isFull:
-          team.memberIds.length > 0 && seatedIds.length >= team.memberIds.length,
-      }
-    })
-
-    return {
-      phase: 'completed',
-      callout: anim.callout,
-      bins,
-      waiting: [],
-      inFlight: [],
-      landedCount: totalUnlocked,
-      totalUnlocked,
-      totalLocked,
       pillScale,
     }
   }
@@ -359,7 +316,7 @@ function StudentPuckPill({
   landedPop = false,
 }: {
   student: Student
-  scale: PlinkoPillScale
+  scale: ResponsivePillScale
   accentHex: string
   locked?: boolean
   landedPop?: boolean
@@ -402,7 +359,7 @@ function SeatedBinList({
   bin: PlinkoBinView
   phase: PlinkoStageModel['phase']
   studentById: Map<string, Student>
-  pillScale: PlinkoPillScale
+  pillScale: ResponsivePillScale
 }) {
   if (bin.seatedIds.length === 0) {
     return (
@@ -536,7 +493,6 @@ export function PlinkoDropStage({
   calloutPreview,
   durationSec,
   projectorFocus,
-  onTriggerDeal,
   onSkip,
 }: PlinkoStageProps) {
   const model = useMemo(
@@ -628,18 +584,6 @@ export function PlinkoDropStage({
             >
               <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{model.phase === 'celebrating' ? 'Skip · View Teams' : 'Skip'}</span>
-            </button>
-          )}
-
-          {model.phase === 'completed' && !projectorFocus && (
-            <button
-              type="button"
-              disabled={eligible.length === 0}
-              onClick={onTriggerDeal}
-              className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-white bg-[#2563EB] px-3.5 text-xs font-extrabold text-white shadow-[2px_2px_0_#FFFFFF] hover:bg-[#1D4ED8] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Drop Again</span>
             </button>
           )}
         </div>

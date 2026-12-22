@@ -80,9 +80,10 @@ import {
 import {
   AnimationDurationControl,
   GroupModeThumb,
+  runGroupChoreography,
   type GroupDealAnimationState,
 } from './groups/GroupModeShared'
-import { CardDealStage } from './groups/CardDealStage'
+import { CardDealStage, getDealerDeckFlightBounds } from './groups/CardDealStage'
 import {
   PlinkoDropStage,
   formatPlinkoCallout,
@@ -347,7 +348,6 @@ export function GroupMakerTool({
   const [dealAnim, setDealAnim] = useState<GroupDealAnimationState | null>(null)
   const [plinkoState, setPlinkoState] = useState<PlinkoChoreographyState | null>(null)
   const [boatAnim, setBoatAnim] = useState<BoatChoreographyState | null>(null)
-  const [boatCompleted, setBoatCompleted] = useState(false)
 
   const timersRef = useRef<number[]>([])
   const rafRef = useRef<number | null>(null)
@@ -403,7 +403,6 @@ export function GroupMakerTool({
     setDealAnim(null)
     setPlinkoState(null)
     setBoatAnim(null)
-    setBoatCompleted(false)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setCrownTeamId(null)
@@ -438,15 +437,11 @@ export function GroupMakerTool({
     [eligibleIds, slot.lockedByTeam, slot.teams],
   )
 
-  const isPlinkoAnimating =
-    plinkoState !== null && plinkoState.phase !== 'completed'
+  const isPlinkoAnimating = plinkoState !== null
   const isAnimating = dealAnim !== null || isPlinkoAnimating || boatAnim !== null
   const canDeal = eligible.length > 0
   const revealedSet = useMemo(
-    () =>
-      dealAnim && dealAnim.mode === 'card-deal'
-        ? new Set(dealAnim.revealedIds)
-        : null,
+    () => (dealAnim ? new Set(dealAnim.revealedIds) : null),
     [dealAnim],
   )
 
@@ -481,7 +476,6 @@ export function GroupMakerTool({
     setDealAnim(null)
     setPlinkoState(null)
     setBoatAnim(null)
-    setBoatCompleted(false)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setActiveMode(modeId)
@@ -495,7 +489,6 @@ export function GroupMakerTool({
     setDealAnim(null)
     setPlinkoState(null)
     setBoatAnim(null)
-    setBoatCompleted(false)
     setSelectedSwapId(null)
     setEditingTeamId(null)
     setView('grid')
@@ -504,15 +497,10 @@ export function GroupMakerTool({
   const skipDealAnimation = useCallback(() => {
     clearDealTimers()
     setDealAnim(null)
-    setPlinkoState((prev) =>
-      prev ? { ...prev, phase: 'completed', progress: 1 } : null,
-    )
+    setPlinkoState(null)
     setBoatAnim(null)
-    if (activeMode === 'boat-sinking') {
-      setBoatCompleted(true)
-    }
     playGroupSound('complete', mutedRef.current)
-  }, [activeMode, clearDealTimers])
+  }, [clearDealTimers])
 
   const triggerDeal = useCallback(() => {
     if (eligible.length === 0) return
@@ -531,7 +519,6 @@ export function GroupMakerTool({
     if (activeMode === 'plinko-drop') {
       setDealAnim(null)
       setBoatAnim(null)
-      setBoatCompleted(false)
       const callout = formatPlinkoCallout(
         slot.mode,
         slot.teamSize,
@@ -539,93 +526,55 @@ export function GroupMakerTool({
       )
 
       if (prefersReducedMotion()) {
+        setPlinkoState(null)
+        playGroupSound('complete', mutedRef.current)
+        return
+      }
+
+      const celebrateMs = Math.min(
+        1250,
+        Math.max(650, Math.round(slot.animationDurationSec * 1000 * 0.2)),
+      )
+      const totalSteps = result.dealOrder.length
+      const endThresholds = result.dealOrder.map(
+        (_, idx) => getDropTimingBounds(idx, totalSteps).endT,
+      )
+      if (totalSteps > 0) {
         setPlinkoState({
-          phase: 'completed',
+          phase: 'dropping',
           callout,
           teams: result.teams,
           dealOrder: result.dealOrder,
           lockedIds: result.lockedKeptIds,
-          progress: 1,
+          progress: 0,
         })
-        playGroupSound('complete', mutedRef.current)
-        return
       }
 
-      const totalMs = slot.animationDurationSec * 1000
-      const celebrateMs = Math.min(1250, Math.max(650, Math.round(totalMs * 0.2)))
-      const dropMs = Math.max(900, totalMs - celebrateMs)
-      const totalSteps = result.dealOrder.length
-
-      if (totalSteps === 0) {
-        setPlinkoState({
-          phase: 'celebrating',
-          callout,
-          teams: result.teams,
-          dealOrder: [],
-          lockedIds: result.lockedKeptIds,
-          progress: 1,
-        })
-        playGroupSound('complete', mutedRef.current)
-        const doneTid = window.setTimeout(() => {
-          setPlinkoState((prev) => (prev ? { ...prev, phase: 'completed' } : null))
-        }, celebrateMs)
-        timersRef.current.push(doneTid)
-        return
-      }
-
-      const endThresholds = result.dealOrder.map(
-        (_, idx) => getDropTimingBounds(idx, totalSteps).endT,
-      )
-      const soundStride = totalSteps > 16 ? 3 : totalSteps > 10 ? 2 : 1
-
-      setPlinkoState({
-        phase: 'dropping',
-        callout,
-        teams: result.teams,
-        dealOrder: result.dealOrder,
-        lockedIds: result.lockedKeptIds,
-        progress: 0,
-      })
-      playGroupSound('riffle', mutedRef.current)
-
-      const startTime = performance.now()
-      let lastLandedSoundIdx = -1
-
-      const tick = (now: number) => {
-        const progress = Math.min(1, (now - startTime) / dropMs)
-
-        let newlyLanded = lastLandedSoundIdx
-        while (
-          newlyLanded + 1 < endThresholds.length &&
-          progress >= endThresholds[newlyLanded + 1]
-        ) {
-          newlyLanded += 1
-          const isFinal = newlyLanded === endThresholds.length - 1
-          if (isFinal || newlyLanded % soundStride === 0) {
-            playGroupSound('deal', mutedRef.current, newlyLanded)
-          }
-        }
-        lastLandedSoundIdx = newlyLanded
-
-        if (progress < 1) {
+      runGroupChoreography({
+        durationSec: slot.animationDurationSec,
+        celebrateMs,
+        endThresholds,
+        soundStride: totalSteps > 16 ? 3 : totalSteps > 10 ? 2 : 1,
+        mutedRef,
+        rafRef,
+        timersRef,
+        onProgress: (progress) => {
           setPlinkoState((prev) => (prev ? { ...prev, progress } : null))
-          rafRef.current = window.requestAnimationFrame(tick)
-          return
-        }
-
-        rafRef.current = null
-        setPlinkoState((prev) =>
-          prev ? { ...prev, phase: 'celebrating', progress: 1 } : null,
-        )
-        playGroupSound('complete', mutedRef.current)
-
-        const doneTid = window.setTimeout(() => {
-          setPlinkoState((prev) => (prev ? { ...prev, phase: 'completed' } : null))
-        }, celebrateMs)
-        timersRef.current.push(doneTid)
-      }
-
-      rafRef.current = window.requestAnimationFrame(tick)
+        },
+        onCelebrate: () => {
+          setPlinkoState({
+            phase: 'celebrating',
+            callout,
+            teams: result.teams,
+            dealOrder: result.dealOrder,
+            lockedIds: result.lockedKeptIds,
+            progress: 1,
+          })
+        },
+        onComplete: () => {
+          setPlinkoState(null)
+        },
+      })
       return
     }
 
@@ -640,97 +589,61 @@ export function GroupMakerTool({
 
       if (prefersReducedMotion()) {
         setBoatAnim(null)
-        setBoatCompleted(true)
         playGroupSound('complete', mutedRef.current)
         return
       }
 
-      const totalMs = slot.animationDurationSec * 1000
-      const celebrateMs = Math.min(1250, Math.max(650, Math.round(totalMs * 0.2)))
-      const scrambleMs = Math.max(900, totalMs - celebrateMs)
+      const celebrateMs = Math.min(
+        1250,
+        Math.max(650, Math.round(slot.animationDurationSec * 1000 * 0.2)),
+      )
       const totalSteps = result.dealOrder.length
-
-      setBoatCompleted(false)
-
-      if (totalSteps === 0) {
-        setBoatAnim({
-          phase: 'celebrating',
-          callout: boatCallout,
-          teams: result.teams,
-          dealOrder: [],
-          lockedIds: result.lockedKeptIds,
-          progress: 1,
-          durationSec: slot.animationDurationSec,
-        })
-        playGroupSound('complete', mutedRef.current)
-        const doneTid = window.setTimeout(() => {
-          setBoatAnim(null)
-          setBoatCompleted(true)
-        }, celebrateMs)
-        timersRef.current.push(doneTid)
-        return
-      }
-
       const endThresholds = result.dealOrder.map(
         (_, idx) => getBoatFlightTimingBounds(idx, totalSteps).endT,
       )
-
-      setBoatAnim({
-        phase: 'scrambling',
-        callout: boatCallout,
-        teams: result.teams,
-        dealOrder: result.dealOrder,
-        lockedIds: result.lockedKeptIds,
-        progress: 0,
-        durationSec: slot.animationDurationSec,
-      })
-      playGroupSound('riffle', mutedRef.current)
-
-      const startedAt = performance.now()
-      let soundedCount = 0
-      let lastChimeAt = 0
-
-      const tick = (now: number) => {
-        const elapsed = now - startedAt
-        const progress = Math.min(1, elapsed / scrambleMs)
-
-        while (
-          soundedCount < endThresholds.length &&
-          progress >= endThresholds[soundedCount]
-        ) {
-          if (now - lastChimeAt >= 55) {
-            playGroupSound('deal', mutedRef.current, soundedCount)
-            lastChimeAt = now
-          }
-          soundedCount += 1
-        }
-
-        if (progress < 1) {
-          setBoatAnim((prev) => (prev ? { ...prev, progress } : null))
-          rafRef.current = window.requestAnimationFrame(tick)
-          return
-        }
-
-        rafRef.current = null
-        playGroupSound('complete', mutedRef.current)
-        setBoatAnim((prev) =>
-          prev ? { ...prev, phase: 'celebrating', progress: 1 } : null,
-        )
-
-        const doneTid = window.setTimeout(() => {
-          setBoatAnim(null)
-          setBoatCompleted(true)
-        }, celebrateMs)
-        timersRef.current.push(doneTid)
+      if (totalSteps > 0) {
+        setBoatAnim({
+          phase: 'scrambling',
+          callout: boatCallout,
+          teams: result.teams,
+          dealOrder: result.dealOrder,
+          lockedIds: result.lockedKeptIds,
+          progress: 0,
+          durationSec: slot.animationDurationSec,
+        })
       }
 
-      rafRef.current = window.requestAnimationFrame(tick)
+      runGroupChoreography({
+        durationSec: slot.animationDurationSec,
+        celebrateMs,
+        endThresholds,
+        minChimeGapMs: 55,
+        mutedRef,
+        rafRef,
+        timersRef,
+        onProgress: (progress) => {
+          setBoatAnim((prev) => (prev ? { ...prev, progress } : null))
+        },
+        onCelebrate: () => {
+          setBoatAnim({
+            phase: 'celebrating',
+            callout: boatCallout,
+            teams: result.teams,
+            dealOrder: result.dealOrder,
+            lockedIds: result.lockedKeptIds,
+            progress: 1,
+            durationSec: slot.animationDurationSec,
+          })
+        },
+        onComplete: () => {
+          setBoatAnim(null)
+        },
+      })
       return
     }
 
     setPlinkoState(null)
     setBoatAnim(null)
-    setBoatCompleted(false)
     if (prefersReducedMotion() || result.dealOrder.length === 0) {
       setDealAnim(null)
       playGroupSound('complete', mutedRef.current)
@@ -738,55 +651,59 @@ export function GroupMakerTool({
     }
 
     const total = result.dealOrder.length
-    const revealedSoFar = new Set(result.lockedKeptIds)
-    const callout =
-      slot.mode === 'bySize'
-        ? `GROUP YOURSELVES INTO ${slot.teamSize}!`
-        : `${result.teams.length} LIFEBOATS!`
+    const endThresholds = result.dealOrder.map(
+      (_, idx) => getDealerDeckFlightBounds(idx, total).endT,
+    )
+    const allRevealedIds = [
+      ...result.lockedKeptIds,
+      ...result.dealOrder.map((s) => s.studentId),
+    ]
 
     setDealAnim({
-      mode: activeMode,
       phase: 'running',
       total,
       step: 0,
-      revealedIds: Array.from(revealedSoFar),
+      progress: 0,
+      revealedIds: result.lockedKeptIds,
       lockedIds: result.lockedKeptIds,
-      callout,
       dealOrder: result.dealOrder,
     })
-    playGroupSound('riffle', mutedRef.current)
 
-    // Scale choreography smoothly across Animation Duration (2s–10s).
-    const totalBudgetMs = slot.animationDurationSec * 1000
-    const celebrateBeatMs = activeMode === 'card-deal' ? 140 : 750
-    const leadInMs = activeMode === 'card-deal' ? 160 : 320
-    const activeWindowMs = Math.max(400, totalBudgetMs - leadInMs - celebrateBeatMs)
-    const perStepMs = activeWindowMs / Math.max(1, total)
-
-    result.dealOrder.forEach((step, idx) => {
-      const tid = window.setTimeout(() => {
-        revealedSoFar.add(step.studentId)
-        playGroupSound('deal', mutedRef.current, idx)
-        const isLast = idx === total - 1
+    runGroupChoreography({
+      durationSec: slot.animationDurationSec,
+      celebrateMs: 140,
+      endThresholds,
+      mutedRef,
+      rafRef,
+      timersRef,
+      onProgress: (progress, landedCount) => {
         setDealAnim({
-          mode: activeMode,
-          phase: isLast ? 'celebrating' : 'running',
+          phase: 'running',
           total,
-          step: idx + 1,
-          revealedIds: Array.from(revealedSoFar),
+          step: landedCount,
+          progress,
+          revealedIds: [
+            ...result.lockedKeptIds,
+            ...result.dealOrder.slice(0, landedCount).map((s) => s.studentId),
+          ],
           lockedIds: result.lockedKeptIds,
-          callout,
           dealOrder: result.dealOrder,
         })
-        if (isLast) {
-          playGroupSound('complete', mutedRef.current)
-          const doneTid = window.setTimeout(() => {
-            setDealAnim(null)
-          }, celebrateBeatMs)
-          timersRef.current.push(doneTid)
-        }
-      }, Math.round(leadInMs + idx * perStepMs))
-      timersRef.current.push(tid)
+      },
+      onCelebrate: () => {
+        setDealAnim({
+          phase: 'celebrating',
+          total,
+          step: total,
+          progress: 1,
+          revealedIds: allRevealedIds,
+          lockedIds: result.lockedKeptIds,
+          dealOrder: result.dealOrder,
+        })
+      },
+      onComplete: () => {
+        setDealAnim(null)
+      },
     })
   }, [
     activeClass,
@@ -931,7 +848,6 @@ export function GroupMakerTool({
   const hideTeamsDuringPreview =
     isPlinkoAnimating ||
     boatAnim !== null ||
-    (dealAnim !== null && dealAnim.mode !== 'card-deal') ||
     (activeMode === 'boat-sinking' && slot.teams.length === 0)
   const plinkoCalloutPreview = formatPlinkoCallout(
     slot.mode,
@@ -1114,7 +1030,7 @@ export function GroupMakerTool({
                 <div className="flex flex-wrap items-center gap-3">
                   <div
                     role="group"
-                    aria-label="Grouping mode"
+                    aria-label="Team split setting"
                     className="inline-flex rounded-md border-[3px] border-[#111111] bg-[#F7F5EE] p-1"
                   >
                     <button
@@ -1351,7 +1267,7 @@ export function GroupMakerTool({
 
           {activeMode === 'card-deal' ? (
             <CardDealStage
-              anim={dealAnim && dealAnim.mode === 'card-deal' ? dealAnim : null}
+              anim={dealAnim}
               teams={slot.teams}
               eligible={eligible}
               studentById={studentById}
@@ -1361,7 +1277,6 @@ export function GroupMakerTool({
               layoutPreview={layoutPreview}
               durationSec={slot.animationDurationSec}
               projectorFocus={projectorFocus}
-              onTriggerDeal={triggerDeal}
               onSkip={skipDealAnimation}
             />
           ) : activeMode === 'plinko-drop' ? (
@@ -1375,13 +1290,11 @@ export function GroupMakerTool({
               calloutPreview={plinkoCalloutPreview}
               durationSec={slot.animationDurationSec}
               projectorFocus={projectorFocus}
-              onTriggerDeal={triggerDeal}
               onSkip={skipDealAnimation}
             />
           ) : (
             <BoatSinkingStage
               anim={boatAnim}
-              completed={boatCompleted}
               teams={slot.teams}
               eligible={eligible}
               studentById={studentById}
@@ -1978,7 +1891,6 @@ export function GroupMakerTool({
           setDealAnim(null)
           setPlinkoState(null)
           setBoatAnim(null)
-          setBoatCompleted(false)
           setSelectedSwapId(null)
           setEditingTeamId(null)
           setLastWinningTeamId(null)

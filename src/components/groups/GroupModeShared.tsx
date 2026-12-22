@@ -1,30 +1,154 @@
 import { useId } from 'react'
-import {
-  FastForward,
-  Lock,
-  Minus,
-  Plus,
-  Sparkles,
-  Timer,
-} from 'lucide-react'
-import { TEAM_PALETTES } from '../../model/groups'
+import { Minus, Plus, Timer } from 'lucide-react'
+import { playGroupSound } from '../../model/groupsSound'
 import {
   MAX_SUSPENSE_DURATION_SEC,
   MIN_SUSPENSE_DURATION_SEC,
   SUSPENSE_DURATION_PRESETS,
 } from '../../model/picker'
 import type { GroupRevealModeId, GroupTeam, Student } from '../../model/types'
-import { DoodleAvatar } from '../DoodleAvatar'
 
 export interface GroupDealAnimationState {
-  mode: GroupRevealModeId
   phase: 'running' | 'celebrating'
   total: number
   step: number
+  progress: number
   revealedIds: string[]
   lockedIds: string[]
-  callout: string
   dealOrder?: { studentId: string; teamIndex: number }[]
+}
+
+export interface GroupStageCommonProps {
+  teams: GroupTeam[]
+  eligible: Student[]
+  studentById: Map<string, Student>
+  lockedByTeam: Record<string, string>
+  layoutPreview: { count: number; sizes: number[] }
+  durationSec: number
+  projectorFocus: boolean
+  onSkip: () => void
+}
+
+export interface ResponsivePillScale {
+  avatarSize: number
+  pillClass: string
+  nameClass: string
+}
+
+/**
+ * Shared 4-tier responsive badge sizing used by Boat Sinking and Plinko Drop.
+ */
+export function getResponsivePillScale(
+  count: number,
+  projectorFocus: boolean,
+): ResponsivePillScale {
+  if (projectorFocus && count <= 16) {
+    return {
+      avatarSize: 30,
+      pillClass: 'gap-2 border-2 py-1 pr-3 pl-1 shadow-[3px_3px_0_#111111]',
+      nameClass: 'max-w-[140px] text-base font-extrabold',
+    }
+  }
+  if (count <= 14) {
+    return {
+      avatarSize: 26,
+      pillClass: 'gap-1.5 border-2 py-1 pr-2.5 pl-1 shadow-[2px_2px_0_#111111]',
+      nameClass: 'max-w-[122px] text-sm font-extrabold',
+    }
+  }
+  if (count <= 24) {
+    return {
+      avatarSize: 22,
+      pillClass: 'gap-1.5 border-2 py-0.5 pr-2 pl-1 shadow-[2px_2px_0_#111111]',
+      nameClass: 'max-w-[106px] text-[13px] font-extrabold',
+    }
+  }
+  return {
+    avatarSize: 20,
+    pillClass: 'gap-1 border-2 py-0.5 pr-2 pl-0.5 shadow-[1px_1px_0_#111111]',
+    nameClass: 'max-w-[90px] text-xs leading-tight font-extrabold',
+  }
+}
+
+export interface ChoreographyRunOptions {
+  durationSec: number
+  celebrateMs: number
+  endThresholds: number[]
+  minChimeGapMs?: number
+  soundStride?: number
+  mutedRef: { current: boolean }
+  rafRef: { current: number | null }
+  timersRef: { current: number[] }
+  onProgress: (progress: number, landedCount: number) => void
+  onCelebrate: () => void
+  onComplete: () => void
+}
+
+/**
+ * Shared rAF choreography loop driving progress, landing chimes, and celebrate hold.
+ */
+export function runGroupChoreography({
+  durationSec,
+  celebrateMs,
+  endThresholds,
+  minChimeGapMs = 0,
+  soundStride = 1,
+  mutedRef,
+  rafRef,
+  timersRef,
+  onProgress,
+  onCelebrate,
+  onComplete,
+}: ChoreographyRunOptions): void {
+  if (endThresholds.length === 0) {
+    onCelebrate()
+    playGroupSound('complete', mutedRef.current)
+    const doneTid = window.setTimeout(onComplete, celebrateMs)
+    timersRef.current.push(doneTid)
+    return
+  }
+
+  const totalMs = durationSec * 1000
+  const activeMs = Math.max(900, totalMs - celebrateMs)
+  playGroupSound('riffle', mutedRef.current)
+
+  const startTime = performance.now()
+  let landedCount = 0
+  let lastChimeAt = 0
+
+  const tick = (now: number) => {
+    const progress = Math.min(1, (now - startTime) / activeMs)
+
+    while (
+      landedCount < endThresholds.length &&
+      progress >= endThresholds[landedCount]
+    ) {
+      const isFinal = landedCount === endThresholds.length - 1
+      const strideOk =
+        soundStride <= 1 || isFinal || landedCount % soundStride === 0
+      const gapOk = minChimeGapMs <= 0 || now - lastChimeAt >= minChimeGapMs
+      if (strideOk && gapOk) {
+        playGroupSound('deal', mutedRef.current, landedCount)
+        lastChimeAt = now
+      }
+      landedCount += 1
+    }
+
+    if (progress < 1) {
+      onProgress(progress, landedCount)
+      rafRef.current = window.requestAnimationFrame(tick)
+      return
+    }
+
+    rafRef.current = null
+    onCelebrate()
+    playGroupSound('complete', mutedRef.current)
+
+    const doneTid = window.setTimeout(onComplete, celebrateMs)
+    timersRef.current.push(doneTid)
+  }
+
+  rafRef.current = window.requestAnimationFrame(tick)
 }
 
 export function GroupModeThumb({ mode }: { mode: GroupRevealModeId }) {
@@ -334,167 +458,5 @@ export function AnimationDurationControl({
         </button>
       </div>
     </div>
-  )
-}
-
-/**
- * Lightweight placeholder reveal stage for Plinko Drop (until #57 lands),
- * plus compact Card Deal progress bar.
- */
-export function GroupRevealPreview({
-  anim,
-  teams,
-  eligible,
-  studentById,
-  durationSec,
-  projectorFocus,
-  onSkip,
-}: {
-  anim: GroupDealAnimationState
-  teams: GroupTeam[]
-  eligible: Student[]
-  studentById: Map<string, Student>
-  durationSec: number
-  projectorFocus: boolean
-  onSkip: () => void
-}) {
-  const revealedSet = new Set(anim.revealedIds)
-  const lockedSet = new Set(anim.lockedIds)
-  const unrevealed = eligible.filter((s) => !revealedSet.has(s.id))
-
-  if (anim.mode === 'card-deal') {
-    const pct = anim.total > 0 ? Math.round((anim.step / anim.total) * 100) : 100
-    return (
-      <section
-        aria-label="Card Deal animation progress"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border-[3px] border-[#111111] bg-[#111111] px-5 py-3.5 text-white shadow-[4px_4px_0_#2563EB]"
-      >
-        <div className="flex items-center gap-3">
-          <span className="rounded border-2 border-[#60A5FA] bg-[#2563EB] px-2.5 py-0.5 font-mono-num text-xs font-extrabold uppercase">
-            Card Deal · {durationSec}s
-          </span>
-          <span className="text-base font-extrabold">
-            {anim.phase === 'celebrating'
-              ? 'DECK DEALT!'
-              : `Dealing ${anim.step} / ${anim.total} Students (${pct}%)`}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onSkip}
-          className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-white bg-white px-4 text-sm font-extrabold text-[#111111] shadow-[3px_3px_0_#60A5FA] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-        >
-          <FastForward className="h-4 w-4" aria-hidden="true" />
-          {anim.phase === 'celebrating' ? 'Show Teams Now' : 'Skip'}
-        </button>
-      </section>
-    )
-  }
-
-  const currentDropping = unrevealed.slice(0, 2)
-  return (
-    <section
-      aria-label="Plinko Drop stage"
-      className="overflow-hidden rounded-2xl border-[3px] border-[#111111] bg-[#F5F3FF] shadow-[6px_6px_0_#111111]"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b-[3px] border-[#111111] bg-[#111111] px-5 py-3.5 text-white">
-        <div className="flex items-center gap-2.5">
-          <Sparkles className="h-6 w-6 text-[#60A5FA]" aria-hidden="true" />
-          <div>
-            <div className="font-mono-num text-xs font-extrabold tracking-wider text-[#60A5FA] uppercase">
-              Plinko Drop · {durationSec}s
-            </div>
-            <h3
-              className={
-                projectorFocus
-                  ? 'text-3xl font-extrabold uppercase'
-                  : 'text-xl font-extrabold uppercase'
-              }
-            >
-              {anim.phase === 'celebrating'
-                ? 'TEAMS LOCKED!'
-                : `DROPPING WAVE · ${anim.step}/${anim.total}`}
-            </h3>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onSkip}
-          className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold text-[#111111] shadow-[3px_3px_0_#60A5FA] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-        >
-          <FastForward className="h-4 w-4" aria-hidden="true" />
-          {anim.phase === 'celebrating' ? 'Show Teams Now' : 'Skip'}
-        </button>
-      </div>
-
-      <div className="bg-paper-dots border-b-[3px] border-[#111111] px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono-num text-xs font-extrabold text-[#4C1D95] uppercase">
-            Pegboard Drop Zone · {unrevealed.length} in chute
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {currentDropping.map((s) => (
-              <span
-                key={s.id}
-                className="animate-card-land inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-white px-3 py-1 text-xs font-extrabold shadow-[2px_2px_0_#7C3AED]"
-              >
-                <DoodleAvatar avatar={s.avatar} size={22} />
-                {s.name}
-              </span>
-            ))}
-            {currentDropping.length === 0 && (
-              <span className="font-mono-num text-xs font-extrabold text-[#16A34A] uppercase">
-                All tokens landed in bins!
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
-        {teams.map((team) => {
-          const palette = TEAM_PALETTES[team.colorIndex % TEAM_PALETTES.length]
-          const landed = team.memberIds.filter((id) => revealedSet.has(id))
-          return (
-            <div
-              key={team.id}
-              className="flex flex-col rounded-xl border-[3px] border-[#111111] bg-white shadow-[4px_4px_0_#111111]"
-            >
-              <div className="flex min-h-24 flex-1 flex-wrap content-end gap-1.5 p-2.5">
-                {landed.map((sid) => {
-                  const st = studentById.get(sid)
-                  if (!st) return null
-                  const isLocked = lockedSet.has(sid)
-                  return (
-                    <span
-                      key={sid}
-                      className="animate-card-land inline-flex items-center gap-1.5 rounded-full border-2 border-[#111111] bg-[#F7F5EE] px-2.5 py-1 text-xs font-bold"
-                    >
-                      <DoodleAvatar avatar={st.avatar} size={20} />
-                      <span>{st.name}</span>
-                      {isLocked && (
-                        <Lock
-                          className="h-3 w-3 text-[#7C3AED]"
-                          aria-label="Locked"
-                        />
-                      )}
-                    </span>
-                  )
-                })}
-              </div>
-              <div
-                className="flex items-center justify-between rounded-b-[9px] border-t-[3px] border-[#111111] px-3 py-2 text-xs font-extrabold uppercase"
-                style={{ backgroundColor: palette.bg, color: palette.ink }}
-              >
-                <span className="truncate">{team.name}</span>
-                <span className="font-mono-num">
-                  {landed.length}/{team.memberIds.length}
-                </span>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </section>
   )
 }

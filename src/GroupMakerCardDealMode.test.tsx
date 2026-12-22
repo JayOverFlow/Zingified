@@ -107,16 +107,18 @@ describe('<App /> — Group Maker Card Deal Mode Upgrade (#59)', () => {
     expect(within(deck).getByText('4')).toBeInTheDocument()
     expect(within(deck).getByText(/DECK-04/i)).toBeInTheDocument()
 
-    // Trigger deal from stage button, then click Skip -> stage stays visible alongside Teams Grid
-    await user.click(within(stage).getByRole('button', { name: /deal from deck/i }))
-    const skipBtn = within(stage).queryByRole('button', { name: /skip/i })
+    // No unrequested inline Deal from Deck button inside stage; trigger via Deal Setup Shuffle & Deal
+    expect(within(stage).queryByRole('button', { name: /deal from deck|deal again/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /shuffle & deal/i }))
+    const skipBtn = within(stage).queryByRole('button', { name: /^skip$/i })
     if (skipBtn) {
       await user.click(skipBtn)
     }
 
-    // Card Deal stage remains visible after deal finishes with Deck Empty! state
+    // Card Deal stage remains visible after deal finishes with Deck Empty! state and no Deal Again button
     expect(screen.getByRole('region', { name: /card deal stage/i })).toBeInTheDocument()
     expect(within(stage).getByText(/deck empty!/i)).toBeInTheDocument()
+    expect(within(stage).queryByRole('button', { name: /deal from deck|deal again/i })).not.toBeInTheDocument()
 
     // Each surrounding team zone renders students as solitaire-stacked cards keeping avatar + name visible
     const stacks = stage.querySelectorAll('[data-solitaire-stack="true"]')
@@ -191,6 +193,16 @@ describe('<App /> — Group Maker Card Deal Mode Upgrade (#59)', () => {
     const flyingLayer = within(stage).getByTestId('flying-cards-layer')
     expect(flyingLayer.querySelectorAll('svg').length).toBeGreaterThan(0)
 
+    // Advance so first unlocked card lands (~1550ms at 4s): stage landed count matches Teams Grid revealed count
+    act(() => {
+      vi.advanceTimersByTime(950)
+    })
+    const landedCardsInStage = stage.querySelectorAll('[data-solitaire-stack="true"] [data-student-card]')
+    const revealedRowsInGrid = Array.from(grid.querySelectorAll('[data-student-id]'))
+    expect(landedCardsInStage).toHaveLength(revealedRowsInGrid.length)
+    expect(revealedRowsInGrid.length).toBeGreaterThanOrEqual(2)
+    expect(revealedRowsInGrid.length).toBeLessThan(4)
+
     // Finish deal -> stage remains visible, Absent stu-5 excluded, Keep-Apart pair separated
     act(() => {
       vi.advanceTimersByTime(3800)
@@ -235,7 +247,15 @@ describe('<App /> — Group Maker Card Deal Mode Upgrade (#59)', () => {
       })),
     )
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
     seedClass(makeStudents(4), { animationDurationSec: 2 })
     render(<App />)
 
@@ -314,8 +334,9 @@ describe('<App /> — Group Maker Card Deal Mode Upgrade (#59)', () => {
     expect(within(header).queryByRole('button', { name: /skip/i })).not.toBeInTheDocument()
     expect(within(stage).getByText(/4 cards ready/i)).toBeInTheDocument()
 
-    // Compact header Shuffle & Deal starts deal -> compact header Skip finishes it -> stage stays visible
+    // Compact header Shuffle & Deal starts deal -> inline stage button shows Dealing N/M · Skip -> compact header Skip finishes it -> stage stays visible
     await user.click(within(header).getByRole('button', { name: /shuffle & deal/i }))
+    expect(within(stage).getByRole('button', { name: /dealing \d+\/4 · skip/i })).toBeInTheDocument()
     const headerSkipBtn = within(header).getByRole('button', { name: /skip/i })
     await user.click(headerSkipBtn)
     expect(within(header).getByRole('button', { name: /shuffle & deal/i })).toBeInTheDocument()

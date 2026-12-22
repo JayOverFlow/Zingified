@@ -1,9 +1,8 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useId, useMemo } from 'react'
 import {
   Check,
   FastForward,
   Lock,
-  Play,
   Sparkles,
   Zap,
 } from 'lucide-react'
@@ -12,9 +11,12 @@ import {
   type DealResult,
   type TeamPalette,
 } from '../../model/groups'
-import type { GroupMode, GroupTeam, Student } from '../../model/types'
+import type { GroupMode, Student } from '../../model/types'
 import { DoodleAvatar } from '../DoodleAvatar'
-import type { GroupDealAnimationState } from './GroupModeShared'
+import type {
+  GroupDealAnimationState,
+  GroupStageCommonProps,
+} from './GroupModeShared'
 
 // Zero-yellow Arcade Foil header stub palette matching MysteryCardMode.
 const ARCADE_STUB_PALETTE = [
@@ -445,19 +447,10 @@ function SurroundingTeamZoneCard({
   )
 }
 
-export interface CardDealStageProps {
+export interface CardDealStageProps extends GroupStageCommonProps {
   anim: GroupDealAnimationState | null
-  teams: GroupTeam[]
-  eligible: Student[]
-  studentById: Map<string, Student>
-  lockedByTeam: Record<string, string>
   splitMode: GroupMode
   teamSize: number
-  layoutPreview: { count: number; sizes: number[] }
-  durationSec: number
-  projectorFocus: boolean
-  onTriggerDeal: () => void
-  onSkip: () => void
 }
 
 export function CardDealStage({
@@ -471,46 +464,9 @@ export function CardDealStage({
   layoutPreview,
   durationSec,
   projectorFocus,
-  onTriggerDeal,
   onSkip,
 }: CardDealStageProps) {
   const isAnimating = anim !== null
-  const [rafProgress, setRafProgress] = useState<number | null>(null)
-
-  // Smooth 60fps flight progress while dealing; resets to null when idle/dealt.
-  useEffect(() => {
-    if (!anim || anim.mode !== 'card-deal' || anim.total === 0) {
-      setRafProgress(null)
-      return
-    }
-    if (anim.phase === 'celebrating') {
-      setRafProgress(1)
-      return
-    }
-
-    const totalBudgetMs = durationSec * 1000
-    const activeWindowMs = Math.max(400, totalBudgetMs - 160 - 140)
-    const startTime = performance.now()
-    let lastUpdate = 0
-    let rafId: number | null = null
-
-    const tick = (now: number) => {
-      const elapsed = now - startTime
-      const p = Math.min(1, Math.max(0, elapsed / activeWindowMs))
-      if (now - lastUpdate >= 30 || p >= 1) {
-        lastUpdate = now
-        setRafProgress(p)
-      }
-      if (p < 1) {
-        rafId = window.requestAnimationFrame(tick)
-      }
-    }
-
-    rafId = window.requestAnimationFrame(tick)
-    return () => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId)
-    }
-  }, [anim?.mode, anim?.phase, anim?.total, durationSec])
 
   const phase: 'ready' | 'dealing' | 'celebrating' | 'dealt' = anim
     ? anim.phase === 'celebrating'
@@ -626,22 +582,7 @@ export function CardDealStage({
       }
     }
 
-    const revealedSet = new Set(anim?.revealedIds ?? [])
-    // If rAF hasn't ticked yet (e.g., setTimeout-only tests), use step progress.
-    if (rafProgress === null) {
-      const landedSet = new Set(
-        dealOrder
-          .filter((s) => revealedSet.has(s.studentId))
-          .map((s) => s.studentId),
-      )
-      return {
-        launchedCount: landedSet.size,
-        landedSet,
-        inFlight: [],
-        activeTargetIds: new Set<string>(),
-      }
-    }
-
+    const progress = anim?.progress ?? 0
     let launchedCount = 0
     const landedSet = new Set<string>()
     const activeTargetIds = new Set<string>()
@@ -657,17 +598,17 @@ export function CardDealStage({
 
     dealOrder.forEach((step, idx) => {
       const { startT, endT } = getDealerDeckFlightBounds(idx, totalUnlocked)
-      if (rafProgress >= startT) launchedCount += 1
-      if (rafProgress >= endT) {
+      if (progress >= startT) launchedCount += 1
+      if (progress >= endT) {
         landedSet.add(step.studentId)
         return
       }
-      if (rafProgress >= startT && rafProgress < endT) {
+      if (progress >= startT && progress < endT) {
         const zone = zones[step.teamIndex]
         const target = anchors[step.teamIndex] ?? { x: 50, y: 20 }
         if (!zone) return
 
-        const rawT = (rafProgress - startT) / Math.max(0.001, endT - startT)
+        const rawT = (progress - startT) / Math.max(0.001, endT - startT)
         const eased = easeOutCubic(rawT)
         const midX = (50 + target.x) / 2 + (idx % 2 === 0 ? -4 : 4)
         const midY = (50 + target.y) / 2 - 9
@@ -696,7 +637,7 @@ export function CardDealStage({
     })
 
     return { launchedCount, landedSet, inFlight, activeTargetIds }
-  }, [anchors, anim?.revealedIds, dealOrder, phase, rafProgress, totalUnlocked, zones])
+  }, [anchors, anim?.progress, dealOrder, phase, totalUnlocked, zones])
 
   const remainingInDeck =
     phase === 'ready'
@@ -820,24 +761,18 @@ export function CardDealStage({
           </div>
         </div>
 
-        {isAnimating ? (
+        {isAnimating && anim && (
           <button
             type="button"
             onClick={onSkip}
             className="tactile-press inline-flex min-h-11 items-center gap-1.5 rounded-md border-2 border-[#111111] bg-[#111111] px-4 text-sm font-extrabold text-[#60A5FA] shadow-[3px_3px_0_#FFFFFF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
           >
             <FastForward className="h-4 w-4" aria-hidden="true" />
-            <span>Skip</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={eligible.length === 0}
-            onClick={onTriggerDeal}
-            className="tactile-press inline-flex min-h-11 items-center gap-2 rounded-md border-2 border-[#111111] bg-white px-4 text-sm font-extrabold text-[#111111] shadow-[3px_3px_0_#111111] hover:bg-[#EFF6FF] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
-          >
-            <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-            <span>{phase === 'dealt' ? 'Deal Again' : 'Deal from Deck'}</span>
+            <span>
+              {projectorFocus
+                ? `Dealing ${anim.step}/${anim.total} · Skip`
+                : 'Skip'}
+            </span>
           </button>
         )}
       </div>

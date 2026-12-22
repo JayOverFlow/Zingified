@@ -140,7 +140,7 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders Classic Arcade Pegboard with clean Drop Rail (no queued student names), longer 8-row pegboard, callout copy, and pre-seated locked Students', async () => {
+  it('renders Classic Arcade Pegboard with clean Drop Rail (no queued student names), longer 8-row pegboard, callout copy, and pre-seated locked Students on Re-Deal', async () => {
     const user = userEvent.setup()
     seedClass(makeStudents(8), {
       groupsSlot: {
@@ -148,32 +148,14 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
         teamCount: 2,
         teamSize: 4,
         nameTheme: 'classic',
-        teams: [
-          {
-            id: 'team-1',
-            name: 'Team 1',
-            colorIndex: 0,
-            memberIds: ['stu-1', 'stu-2', 'stu-3', 'stu-4'],
-            captainId: null,
-            score: 0,
-          },
-          {
-            id: 'team-2',
-            name: 'Team 2',
-            colorIndex: 1,
-            memberIds: ['stu-5', 'stu-6', 'stu-7', 'stu-8'],
-            captainId: null,
-            score: 0,
-          },
-        ],
-        lockedByTeam: { 'stu-1': 'team-1' },
+        teams: [],
       },
     })
     render(<App />)
 
     const plinkoStage = await openPlinkoStage(user)
 
-    // Classic Arcade Pegboard header & By # of Teams callout
+    // Classic Arcade Pegboard header & By # of Teams callout in ready state (teams: [])
     expect(within(plinkoStage).getByText(/arcade pegboard/i)).toBeInTheDocument()
     expect(within(plinkoStage).getByText('DROP INTO 2 BINS!')).toBeInTheDocument()
 
@@ -186,7 +168,7 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
 
     // Top Drop Rail shows queued count without rendering any queued student names
     const dropRail = within(plinkoStage).getByTestId('plinko-drop-rail')
-    expect(within(dropRail).getByText(/7 pucks queued/i)).toBeInTheDocument()
+    expect(within(dropRail).getByText(/8 pucks queued/i)).toBeInTheDocument()
     for (const student of makeStudents(8)) {
       expect(within(dropRail).queryByText(student.name)).not.toBeInTheDocument()
     }
@@ -196,14 +178,36 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
     const pegs = pegboardSvg.querySelectorAll('[data-plinko-peg="true"]')
     expect(pegs.length).toBeGreaterThanOrEqual(60)
 
-    // Locked Student (Maya Lin) starts pre-seated in Team 1 bin with lock indicator
-    const bin1 = within(plinkoStage).getByTestId('plinko-bin-0')
-    expect(within(bin1).getByText('Maya Lin')).toBeInTheDocument()
-    expect(within(bin1).getByTitle(/locked pre-seated/i)).toBeInTheDocument()
-    expect(within(bin1).getByText('1/4')).toBeInTheDocument()
-
     // Unlocked Students are NOT seated in bins before drop
+    const bin1 = within(plinkoStage).getByTestId('plinko-bin-0')
     expect(within(bin1).queryByText('Leo Patel')).not.toBeInTheDocument()
+
+    // Drop & skip, then lock Maya Lin and trigger Re-Deal -> locked Student stays pre-seated in bin at t=0
+    await user.click(within(setup).getByRole('button', { name: /drop the wave/i }))
+    await user.click(within(plinkoStage).getByRole('button', { name: /skip/i }))
+
+    const grid = screen.getByRole('region', { name: /teams grid/i })
+    const mayaRow = within(grid).getByText('Maya Lin').closest('[data-student-id]') as HTMLElement
+    await user.click(within(mayaRow).getByRole('button', { name: /lock maya lin/i }))
+
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    })
+    fireEvent.click(within(setup).getByRole('button', { name: /re-deal \(keep 1 locked\)/i }))
+
+    const activeBinWithLock = Array.from(
+      plinkoStage.querySelectorAll<HTMLElement>('[data-testid^="plinko-bin-"]'),
+    ).find((b) => within(b).queryByText('Maya Lin') !== null)
+    expect(activeBinWithLock).toBeDefined()
+    expect(within(activeBinWithLock!).getByTitle(/locked pre-seated/i)).toBeInTheDocument()
+    expect(within(activeBinWithLock!).getByText('1/4')).toBeInTheDocument()
+    expect(within(dropRail).getByText(/7 pucks queued/i)).toBeInTheDocument()
   })
 
   it('drops balanced dealTeams output (skipping Absent, honoring Keep-Apart & locks), scales with Animation Duration for 8 and 30 Students, plays sounds honoring Mute, and keeps completed Plinko board visible with Teams Grid below', () => {
@@ -261,6 +265,7 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
     expect(screen.getByRole('region', { name: /plinko drop stage/i })).toBeInTheDocument()
     expect(within(plinkoStage).getByRole('status')).toHaveTextContent('TEAMS LOCKED!')
     expect(within(plinkoStage).queryByRole('button', { name: /skip/i })).not.toBeInTheDocument()
+    expect(within(plinkoStage).queryByRole('button', { name: /drop again/i })).not.toBeInTheDocument()
 
     const grid = screen.getByRole('region', { name: /teams grid/i })
     expect(grid).toBeInTheDocument()
@@ -367,6 +372,7 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
     expect(screen.getByRole('region', { name: /plinko drop stage/i })).toBeInTheDocument()
     expect(within(plinkoStage).getByRole('status')).toHaveTextContent('TEAMS LOCKED!')
     expect(within(plinkoStage).queryByRole('button', { name: /skip/i })).not.toBeInTheDocument()
+    expect(within(plinkoStage).queryByRole('button', { name: /drop again/i })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: /teams grid/i })).toBeInTheDocument()
 
     // Enter Projector Focus: completed Plinko board stays visible; header Shuffle & Deal -> Skip works
@@ -395,24 +401,21 @@ describe('<App /> — Group Maker Plinko Drop Mode (#57)', () => {
     await user.click(within(crownDialog).getByRole('button', { name: /\+1\s*each/i }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    // Switching back via All 3 Modes resets Projector Focus and completed Plinko stage
+    // Switching back via All 3 Modes resets Projector Focus while keeping Plinko stage synced to existing slot.teams
     await user.click(screen.getByRole('button', { name: /all 3 modes/i }))
     const reopenedPlinko = within(
       screen.getByRole('heading', { name: 'Plinko Drop' }).closest('article')!,
     ).getByRole('button', { name: /open stage/i })
     await user.click(reopenedPlinko)
-    const resetStage = screen.getByRole('region', { name: /plinko drop stage/i })
-    expect(within(resetStage).queryByRole('status')).not.toBeInTheDocument()
-    expect(within(resetStage).getByText(/4 queued/i)).toBeInTheDocument()
+    const syncedStage = screen.getByRole('region', { name: /plinko drop stage/i })
+    expect(within(syncedStage).getByRole('status')).toHaveTextContent('TEAMS LOCKED!')
+    expect(within(syncedStage).getByText(/4\/4 dropped/i)).toBeInTheDocument()
 
-    // Completing again then changing active Class resets completed Plinko stage
-    await user.click(screen.getByRole('button', { name: /drop the wave/i }))
-    await user.click(within(resetStage).getByRole('button', { name: /skip/i }))
-    expect(within(resetStage).getByRole('status')).toHaveTextContent('TEAMS LOCKED!')
-
+    // Changing Active Class to cls-2 (no teams yet) renders ready state
     await user.selectOptions(screen.getByLabelText(/active class/i), 'cls-2')
     const class2Stage = screen.getByRole('region', { name: /plinko drop stage/i })
     expect(within(class2Stage).queryByRole('status')).not.toBeInTheDocument()
+    expect(within(class2Stage).getByText(/4 queued/i)).toBeInTheDocument()
   })
 
   it('reveals statically under prefers-reduced-motion with zero yellow hues anywhere in the Plinko stage', async () => {

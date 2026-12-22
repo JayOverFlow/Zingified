@@ -289,10 +289,10 @@ describe('<App /> — Group Maker: The Boat Is Sinking Mode', () => {
 
     const boatStage = screen.getByRole('region', { name: /the boat is sinking stage/i })
     const boat1 = boatStage.querySelector<HTMLElement>('[data-boat-id="team-1"]')!
-    // Locked student Maya Lin is pre-seated at t = 0 with lock indicator, NOT swimming
+    // Existing teams keep stage synced in completed state with Maya Lin locked in Boat 1
+    expect(within(boatStage).getAllByText('ALL ABOARD!').length).toBeGreaterThanOrEqual(1)
     expect(within(boat1).getByText('Maya Lin')).toBeInTheDocument()
     expect(within(boat1).getByLabelText(/locked pre-seated/i)).toBeInTheDocument()
-    expect(within(boatStage).getByText(/1 \/ 4 aboard/i)).toBeInTheDocument()
 
     vi.useFakeTimers({
       toFake: [
@@ -306,6 +306,8 @@ describe('<App /> — Group Maker: The Boat Is Sinking Mode', () => {
 
     const setup = screen.getByRole('region', { name: /deal setup/i })
     fireEvent.click(within(setup).getByRole('button', { name: /re-deal \(keep 1 locked\)/i }))
+    // At t = 0 of Re-Deal: Maya Lin is pre-seated (1 / 4 aboard) while unlocked students wait on deck
+    expect(within(boatStage).getByText(/1 \/ 4 aboard/i)).toBeInTheDocument()
 
     // Mid-scramble: only the 3 unlocked students swim; Maya Lin stays seated in Boat 1
     act(() => {
@@ -388,21 +390,17 @@ describe('<App /> — Group Maker: The Boat Is Sinking Mode', () => {
     await user.click(within(cards[0]).getByRole('button', { name: /add \+1 group points/i }))
     expect(within(cards[0]).getByText('1')).toBeInTheDocument()
 
-    // Returning to All 3 Modes and re-opening Boat Is Sinking resets completed stage to ready
+    // Returning to All 3 Modes and re-opening Boat Is Sinking stays synced to existing teams (ALL ABOARD!)
     await user.click(screen.getByRole('button', { name: /all 3 modes/i }))
     const boatCard = screen.getByRole('heading', { name: 'The Boat Is Sinking' }).closest('article')!
     await user.click(within(boatCard).getByRole('button', { name: /open stage/i }))
-    const resetStage = screen.getByRole('region', { name: /the boat is sinking stage/i })
-    expect(within(resetStage).getByText('2 LIFEBOATS!')).toBeInTheDocument()
-    expect(within(resetStage).queryByText('ALL ABOARD!')).not.toBeInTheDocument()
+    const syncedStage = screen.getByRole('region', { name: /the boat is sinking stage/i })
+    expect(within(syncedStage).getAllByText('ALL ABOARD!').length).toBeGreaterThanOrEqual(1)
 
-    // Trigger Skip again, then change Active Class -> resets completed Boat Stage
-    await user.click(within(screen.getByRole('region', { name: /deal setup/i })).getByRole('button', { name: /sound the horn/i }))
-    await user.click(within(screen.getByRole('region', { name: /the boat is sinking stage/i })).getByRole('button', { name: /skip/i }))
-    expect(within(screen.getByRole('region', { name: /the boat is sinking stage/i })).getAllByText('ALL ABOARD!').length).toBeGreaterThanOrEqual(1)
-
+    // Changing Active Class to cls-2 (no teams yet) resets Boat Stage to ready
     await user.selectOptions(screen.getByLabelText(/active class/i), 'cls-2')
     const cls2Stage = screen.getByRole('region', { name: /the boat is sinking stage/i })
+    expect(within(cls2Stage).getByText('4 LIFEBOATS!')).toBeInTheDocument()
     expect(within(cls2Stage).queryByText('ALL ABOARD!')).not.toBeInTheDocument()
   })
 
